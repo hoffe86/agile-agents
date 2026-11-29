@@ -6,11 +6,11 @@
 
 | Lens | Runs |
 |---|---|
-| `code-reviewer` | Always |
+| General quality: `coding` with `code-diff-review` | Always, including documentation-only diffs |
 | `security-reviewer` | Always, including documentation-only diffs, with secret scanning |
 | `test-reviewer` | When tests or testable code change |
-| `architecture-reviewer` | When boundaries or contracts change, or many files are touched |
-| `infrastructure-reviewer` | When IaC, pipelines or Dockerfiles change |
+| Architecture: `architect` with `architecture-diff-review` | When boundaries or public contracts change, a new integration is added, or more than 10 files change |
+| Infrastructure: `infrastructure` with `infrastructure-diff-review` | When IaC, deployment or pipeline definitions change, including Dockerfiles |
 | `data-reviewer` | When analysis, models or evaluation artifacts change, **or a task produced `ANALYSIS COMPLETE`**. Forward that block even if no model ships. |
 
 Findings are merged into one severity-ranked report with stable ids, an owner per
@@ -21,6 +21,34 @@ for each id as fixed, disputed or not theirs. Review runs at most three
 corrective rounds, and stops early when a round closes nothing. A ❌ Block gets
 one corrective loop for the author to answer it, then the run stops for a human
 decision regardless of the remaining round budget.
+
+## Calling an engineering peer
+
+For a single lens, start a **new invocation** of the appropriate agent. Use
+the same header that `review-lead` sends, followed by the requirement, diff
+and relevant evidence:
+
+```text
+Mode: review
+Revision: <identity of the content to review>
+```
+
+Give the peer access to the pinned diff and file versions for a PR or range,
+the index for staged-only review, or the in-scope patches and untracked files
+for a combined review. In the pipeline, reverify before dispatch if the
+content no longer matches Stage 7. The peer loads its diff-review skill and
+`reviewer-read-only-rules`, reports findings for that revision and never fixes
+them. A follow-up in the author's or designer's conversation is not peer review.
+After a fix, `review-lead` dispatches new peers against the reverified revision.
+
+Update direct callers and `ai_copilot.active_agents` lists when upgrading:
+`code-reviewer` → `coding`, `architecture-reviewer` → `architect`, and
+`infrastructure-reviewer` → `infrastructure`. The old names are not aliases.
+Do not just replace the name in a task: send the review header and start a
+fresh invocation. Authoring and reviewing share the discipline's native model
+preference; the skill does not select a model. If a consumer previously
+enabled only a review profile, the shared profile also supports authoring;
+keep the review-mode boundary explicit.
 
 ## Done
 

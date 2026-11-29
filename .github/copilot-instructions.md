@@ -31,13 +31,13 @@ evaluation; humans approve adoption and installation.
 
 ## Inventory and layout
 
-- 15 *.agent.md files under `plugins/agile-agents-core/agents/`.
-- 25 repo-scope skills under `plugins/agile-agents-core/skills/`.
+- 12 *.agent.md files under `plugins/agile-agents-core/agents/`.
+- 28 repo-scope skills under `plugins/agile-agents-core/skills/`.
 - 6 workflows under `.github/workflows/`.
 - Architecture decision records (0001–0016) under `docs/adr/`.
-- 1 of the 25 skills is an unmodified copy (apart from the scope annotation).
-24 are hand-written or adopted. `plugins/VENDORED.md` is the current upstream index.
-- Scope split today is 25 `all` / 0 scoped.
+- 1 of the 28 skills is an unmodified copy (apart from the scope annotation).
+27 are hand-written or adopted. `plugins/VENDORED.md` is the current upstream index.
+- Scope split today is 28 `all` / 0 scoped.
 
 Keep agents and skill folders flat: manifests discover only the declared paths,
 relative to the plugin root. `.github/plugin/marketplace.json` lists local core
@@ -49,9 +49,12 @@ No agents or distributed skills at repository root.
 
 Load `read-repo-context` first; its `engineering-judgement` dependency owns
 mandate, escalation and concise trade-off reporting. Author self-checks live in
-`development-practices`; testing in `testing-practices`; specialized review
-rubrics in reviewer agents. Do not duplicate generic tutorials or development
-history in skills. `acquire-codebase-knowledge` is explicit onboarding only.
+`development-practices`; testing in `testing-practices`. Fresh `coding`,
+`architect` and `infrastructure` peers load their discipline's diff-review skill
+in `Mode: review`; security, test and data reviewers own their respective
+rubrics. An author's self-check is never peer review.
+Do not duplicate generic tutorials or development history in skills.
+`acquire-codebase-knowledge` is explicit onboarding only.
 
 The solution profile's declared values override defaults, never safety.
 Its template defines stable keys: move readers onto it, not consumers onto a new
@@ -85,7 +88,7 @@ trade-offs, risks and downstream consequences at the earliest actionable gate.
 - Never weaken/delete/skip tests to manufacture green. Justify every existing
   test change in `Existing tests modified`; test-reviewer adjudicates it.
 - The deterministic test bar precedes independent review. `review-lead` performs
-  no lens: always code-reviewer and security-reviewer, including docs-only diffs
+  no lens: always a fresh coding peer and security-reviewer, including docs-only diffs
   and mandatory secret scanning; add other specialists by applicability.
 - Reconcile verbatim intake acceptance criteria with actual test/review evidence
   at Stage 9. Task status alone is not delivery evidence.
@@ -122,7 +125,7 @@ Git safety/conventions: `development-practices` §10. Publication evidence:
 `dev-lead-templates/references/completion.md`. Report permission boundaries as
 such, not as missing MCP tools.
 
-All 15 agent definitions use `tools: ["*"]` to expose tools made available
+All 12 agent definitions use `tools: ["*"]` to expose tools made available
 through runtime, workspace, or global configuration. This does not register an
 absent server, grant authorization to an external service, or bypass local/host
 restrictions. Skill `allowed-tools` grants nothing. Tool grants do not
@@ -140,7 +143,7 @@ Gate on measured AIU/tokens, not USD; USD is null without a rate. Unavailable
 telemetry (exit 3) warns, not a budget breach. Never invent zero usage.
 
 Keep `metadata.model_tier`: mid for coding, infrastructure, backlog-manager,
-bootstrapper; heavy for the other 11 agents (ADR 0007). Native model selection
+bootstrapper; heavy for the other 8 agents (ADR 0007). Native model selection
 is separate. No shipped model pins or profile-derived task overrides.
 The profile/template checker validates model-ID lists against approved IDs;
 it does not enforce runtime governance. Optional setup is user-approved manual
@@ -158,7 +161,7 @@ the exact tier inventory. Agent and skill names must not collide.
 Keep entry points short and load references on demand. `.waza.yaml` token limits
 are ratchets: never raise caps to pass. Measure before/after; do not claim model
 equivalence from token counts. Version changed plugins once per PR in manifest,
-marketplace entry and marketplace metadata; core remains **0.19.0** when its
+marketplace entry and marketplace metadata; core remains **0.20.0** when its
 files are unchanged. Metadata tracks core, not catalog-only changes. External
 plugin releases belong to their source repository; verify its live manifest
 when updating its listing. Check against the PR merge base.

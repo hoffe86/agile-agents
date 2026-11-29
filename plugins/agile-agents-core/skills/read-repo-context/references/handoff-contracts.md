@@ -88,7 +88,7 @@ INFRASTRUCTURE COMPLETE
 - IaC tests authored / run: <count, framework, ✅ pass | ❌ fail | n/a>
 - Behavior added/modified: <each observable infrastructure/pipeline behavior → IaC test name; n/a only with a reason no executable test applies>
 - Existing tests modified: <none | one line per changed/deleted/newly-skipped test: old assertion and why it was invalid>
-- Recommended next step: hand off to infrastructure-reviewer | review | deploy
+- Recommended next step: independent IaC review via review-lead | profile-gated deploy verification
 ```
 
 ## ANALYSIS COMPLETE

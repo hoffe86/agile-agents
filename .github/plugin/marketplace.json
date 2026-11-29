@@ -6,15 +6,15 @@
   },
   "metadata": {
     "description": "Shared marketplace for the Agentic Agile Harness and optional, independently maintained personal tooling.",
-    "version": "0.19.0",
+    "version": "0.20.0",
     "pluginRoot": "./plugins"
   },
   "plugins": [
     {
       "name": "agile-agents-core",
       "source": "agile-agents-core",
-      "description": "RPI orchestration, 15 specialist agents and general evidence contracts. Solutions own technical guidance; personal tooling is optional.",
-      "version": "0.19.0",
+      "description": "RPI orchestration, 12 agents, independent peer review and general evidence contracts. Solutions own technical guidance; personal tooling is optional.",
+      "version": "0.20.0",
       "category": "development",
       "keywords": [
         "agents",

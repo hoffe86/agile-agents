@@ -347,6 +347,7 @@
             "properties": {
               "from_agent": {
                 "type": "string",
+                "description": "Includes historical v2 worker identities for reading archived events. Current emitters accept only the shipped workers.",
                 "enum": [
                   "architect", "backlog-manager", "bootstrapper", "capability-scout",
                   "coding", "data-scientist", "infrastructure", "review-lead",

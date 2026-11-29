@@ -62,16 +62,13 @@ FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.S)
 # ADR 0007's approved preferences, not a model resolver.
 CORE_MODEL_TIERS = {
     "architect": "heavy",
-    "architecture-reviewer": "heavy",
     "backlog-manager": "mid",
     "bootstrapper": "mid",
     "capability-scout": "heavy",
-    "code-reviewer": "heavy",
     "coding": "mid",
     "data-reviewer": "heavy",
     "data-scientist": "heavy",
     "dev-lead": "heavy",
-    "infrastructure-reviewer": "heavy",
     "infrastructure": "mid",
     "review-lead": "heavy",
     "security-reviewer": "heavy",
@@ -79,11 +76,11 @@ CORE_MODEL_TIERS = {
 }
 CORE_SKILLS = frozenset({
     "acceptance-grading", "acquire-codebase-knowledge", "architecture-decision-records",
-    "artifact-coverage", "backlog-item-standards", "cloud-native-patterns",
-    "code-localisation", "code-review", "cost-budget", "data-engineering-practices",
+    "architecture-diff-review", "artifact-coverage", "backlog-item-standards", "cloud-native-patterns",
+    "code-diff-review", "code-localisation", "code-review", "cost-budget", "data-engineering-practices",
     "data-science-practices", "deploy-verify", "implement",
     "plan", "research", "dev-lead-templates",
-    "development-practices", "engineering-judgement", "iac-best-practices",
+    "development-practices", "engineering-judgement", "iac-best-practices", "infrastructure-diff-review",
     "read-repo-context", "reviewer-read-only-rules", "run-event-log",
     "solution-profile-interview", "test-bar-gate", "testing-practices",
 })

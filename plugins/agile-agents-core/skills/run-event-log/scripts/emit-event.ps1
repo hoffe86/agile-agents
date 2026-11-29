@@ -374,8 +374,7 @@ switch ($EventType) {
         }
         if ($Payload.from_agent -notin @('architect','backlog-manager','bootstrapper',
                 'capability-scout','coding','data-scientist','infrastructure','review-lead',
-                'code-reviewer','security-reviewer','architecture-reviewer',
-                'infrastructure-reviewer','test-reviewer','data-reviewer')) {
+                'security-reviewer','test-reviewer','data-reviewer')) {
             Write-StdErr "emit-event: payload.from_agent must identify a worker"
             exit 1
         }

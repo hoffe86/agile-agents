@@ -3,7 +3,8 @@
 An **agent** owns work; a **skill** describes how to do it. For example,
 `coding` owns an implementation and its tests. It can use `testing-practices`
 to choose meaningful assertions, but that skill neither runs a second agent
-nor approves the result. A reviewer, not the author, judges the change.
+nor approves the result. A fresh `coding` peer uses `code-diff-review` to
+judge the change independently of the author.
 
 The **host** runs these roles and supplies the tools it has made available.
 The **solution profile** describes the repository they are working in: which
@@ -17,11 +18,11 @@ act on one.
 |---|---|---|
 | Supervisor | `dev-lead` | Drives one requirement through the pipeline, enforces gates, carries context between stages and reports one Definition-of-Done verdict. It never reviews its own work. |
 | Authors | `architect`, `coding`, `infrastructure`, `data-scientist` | `architect` verifies designs (read-only, never writes ADRs). `coding` and `infrastructure` deliver code or IaC **and the tests that cover it**. `data-scientist` owns analysis, models and their evidence. |
-| Reviewers | `review-lead`, `code-reviewer`, `security-reviewer`, `test-reviewer`, `architecture-reviewer`, `infrastructure-reviewer`, `data-reviewer` | `review-lead` triages and merges findings into one verdict; it performs no lens itself. Code-quality and security lenses always run. |
+| Review coordination and dedicated lenses | `review-lead`, `security-reviewer`, `test-reviewer`, `data-reviewer` | `review-lead` triages and merges findings; it performs no lens itself. It also dispatches fresh `coding`, `architect` and `infrastructure` peers. General quality and security always run. |
 | Support | `backlog-manager`, `bootstrapper`, `capability-scout` | Tracker writes, one-off solution setup, and proposal-only capability improvement. |
 
 Use the [agent and skill guide](../codebase/STRUCTURE.md) to choose among
-all 15 roles and 25 skills by the question you need answered. It links each
+all 12 agents and 28 skills by the question you need answered. It links each
 one to its shipped definition. A specialist can also be useful on its own:
 reviewing an existing diff is a `review-lead` task, not a new delivery run.
 

@@ -16,7 +16,7 @@ description: >-
   DO NOT USE FOR: full multi-lens review (use review-lead), writing or
   fixing tests (use coding — it owns the tests for the code it writes),
   security or architecture aspects of tests
-  (use security-reviewer / architecture-reviewer).
+  (use security-reviewer / a fresh architect in review mode).
   NEVER modifies code.
 metadata:
   model_tier: heavy  # coverage gap analysis and detecting brittle/over-mocked patterns require deep reasoning

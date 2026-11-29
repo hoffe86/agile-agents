@@ -503,7 +503,11 @@ halts immediately with no retry.
 **Entry:** applicable Stage 7 gates passed or explicit skips recorded, with
 current content identity; a failed gate prevents dispatch.
 
-**Delegate to:** `review-lead` (which fans out to the general-quality, security, test, architecture and infrastructure specialists as warranted — quality and security unconditionally).
+**Delegate to:** `review-lead`. It dispatches general quality and security
+unconditionally: a fresh read-only `coding` peer and `security-reviewer`.
+Add architecture and infrastructure peers and the test and data specialists
+when their lenses apply.
+An invocation that authored, designed or fixed the change cannot review it.
 **Input:** the recipe's diff + original requirement + current **Stage 7 gate
 result** and content identity, including startup/skip evidence, each per-task
 worker hand-off or direct-authorship evidence record, and **every `Existing
