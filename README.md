@@ -37,18 +37,21 @@ Plugin installation and profile changes require your approval. See
 
 ## What you get
 
-Core provides 15 agents and 25 repository-scope skills:
+Core provides 12 agents and 28 repository-scope skills:
 
 | Group | Agents |
 |---|---|
 | Supervisor | `dev-lead` |
-| Authors | `architect`, `coding`, `infrastructure`, `data-scientist` |
-| Reviewers | `review-lead`, `code-reviewer`, `security-reviewer`, `architecture-reviewer`, `infrastructure-reviewer`, `test-reviewer`, `data-reviewer` |
+| Engineering (author or independent peer) | `architect`, `coding`, `infrastructure` |
+| Analysis | `data-scientist` |
+| Review coordination and dedicated lenses | `review-lead`, `security-reviewer`, `test-reviewer`, `data-reviewer` |
 | Support | `backlog-manager`, `bootstrapper`, `capability-scout` |
 
 Start with [concepts and roles](docs/introduction/concepts.md) or use the
 [agent and skill guide](docs/codebase/STRUCTURE.md) to find the owner of a
-task and its source contract. Reviewers are read-only by effect;
+task and its source contract. For engineering review, [start a fresh peer
+invocation](docs/flow/review.md#calling-an-engineering-peer), never a new turn
+in the author's session. Reviewers are read-only by effect;
 `capability-scout` proposes improvements but does not adopt them.
 
 The optional [`agentic-persona`](https://github.com/hoffe86/agentic-persona)

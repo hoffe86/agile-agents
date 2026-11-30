@@ -13,17 +13,18 @@ does not mean every role loads every skill on every run.
 | [`capability-scout`](../../plugins/agile-agents-core/agents/capability-scout.agent.md) | Find gaps or better guidance for this solution. | Recommends with provenance and a verification approach; never adopts or installs. |
 | [`backlog-manager`](../../plugins/agile-agents-core/agents/backlog-manager.agent.md) | Write or improve tracker items; turn a proposed plan into linked, provisional tasks for human approval. | Owns tracker writes, not priorities or the decision that delivery is complete. |
 | [`dev-lead`](../../plugins/agile-agents-core/agents/dev-lead.agent.md) | Deliver one prepared requirement through Research, Plan, Implement and Review. | Coordinates decisions and evidence. May author an approved application or IaC task, never its own review. |
-| [`architect`](../../plugins/agile-agents-core/agents/architect.agent.md) | Verify constraints, compare designs and expose decisions the team must make. | Advisory; provides a design or a read-only contribution, not production edits or a new ADR. |
-| [`coding`](../../plugins/agile-agents-core/agents/coding.agent.md) | Implement application behavior, refactor or repair a defect. | Owns the change **and** its tests, including the application that serves a model. |
-| [`infrastructure`](../../plugins/agile-agents-core/agents/infrastructure.agent.md) | Change IaC, container definitions or delivery pipelines. | Owns IaC validation and tests; does not hand them to the application author. |
+| [`architect`](../../plugins/agile-agents-core/agents/architect.agent.md) | Verify constraints, compare designs or review a change against the approved design. | Advisory: surfaces decisions for the team; does not edit production code or write ADRs. |
+| [`coding`](../../plugins/agile-agents-core/agents/coding.agent.md) | Implement application behavior, refactor, fix a defect or review a diff for general quality. | The author owns the change **and** its tests, including the application that serves a model. A fresh peer reviews the result. |
+| [`infrastructure`](../../plugins/agile-agents-core/agents/infrastructure.agent.md) | Author or review IaC, container definitions and delivery pipelines. | Authors own IaC validation and tests; peers assess deployment safety without provisioning resources. |
 | [`data-scientist`](../../plugins/agile-agents-core/agents/data-scientist.agent.md) | Test feasibility, analyze data, fit a model or evaluate an AI feature when enabled. | Delivers method, evidence, uncertainty and an interface where needed. A negative result is legitimate. |
 | [`review-lead`](../../plugins/agile-agents-core/agents/review-lead.agent.md) | Review a diff across the applicable disciplines. | Selects independent reviewers and combines their findings into one verdict; performs no lens itself. |
-| [`code-reviewer`](../../plugins/agile-agents-core/agents/code-reviewer.agent.md) | Check correctness, regressions, readability and conformance. | Always participates in a delivery review, including docs-only changes. |
 | [`security-reviewer`](../../plugins/agile-agents-core/agents/security-reviewer.agent.md) | Check changed content for secrets and security risks. | Always participates; no remediation edits. |
 | [`test-reviewer`](../../plugins/agile-agents-core/agents/test-reviewer.agent.md) | Judge testable changes, coverage and modified assertions. | Decides independently whether the author's test-change justification holds. |
-| [`architecture-reviewer`](../../plugins/agile-agents-core/agents/architecture-reviewer.agent.md) | Assess boundary, contract and decision alignment on architectural or broad changes. | Reviews the resulting diff, not the design it wishes had been implemented. |
-| [`infrastructure-reviewer`](../../plugins/agile-agents-core/agents/infrastructure-reviewer.agent.md) | Review IaC, pipeline and container changes. | Examines deployment safety and provider constraints without provisioning resources. |
 | [`data-reviewer`](../../plugins/agile-agents-core/agents/data-reviewer.agent.md) | Judge whether an analytical result or reported metric is supported. | Checks leakage, baselines, uncertainty and reproducibility; does not re-fit a model. |
+
+For an engineering lens, [call a fresh peer in `Mode: review`](../flow/review.md#calling-an-engineering-peer)
+with the revision to inspect. A skill supplies the rubric; loading it in the
+author's conversation does not create an independent reviewer.
 
 ## Which skill answers my question?
 
@@ -50,7 +51,10 @@ does not mean every role loads every skill on every run.
 | Is the combined change ready for reviewers? | [`test-bar-gate`](../../plugins/agile-agents-core/skills/test-bar-gate/SKILL.md) runs the solution's configured checks and records their actual results. |
 | Does the change deploy to the permitted dev environment? | [`deploy-verify`](../../plugins/agile-agents-core/skills/deploy-verify/SKILL.md) uses the project's pipeline only on opt-in; it cannot authorize production. |
 | What may a reviewer do? | [`reviewer-read-only-rules`](../../plugins/agile-agents-core/skills/reviewer-read-only-rules/SKILL.md) limits actions by their effects even when write-capable tools are visible. |
-| I want a whole-repository audit, not a diff review. | [`code-review`](../../plugins/agile-agents-core/skills/code-review/SKILL.md) is the standalone audit. It is **not** the `code-reviewer` agent or an extra lens for `review-lead`. |
+| Does this change introduce a defect or regression? | [`code-diff-review`](../../plugins/agile-agents-core/skills/code-diff-review/SKILL.md) guides the coding peer on every diff, including documentation-only changes. |
+| Does the implementation respect its boundaries and contracts? | [`architecture-diff-review`](../../plugins/agile-agents-core/skills/architecture-diff-review/SKILL.md) guides the architect peer against the approved design and accepted decisions. |
+| What will this IaC or pipeline change do when applied? | [`infrastructure-diff-review`](../../plugins/agile-agents-core/skills/infrastructure-diff-review/SKILL.md) guides the infrastructure peer through state, permissions, secrets and promotion. |
+| I want a whole-repository audit, not a diff review. | [`code-review`](../../plugins/agile-agents-core/skills/code-review/SKILL.md) is the standalone audit, not the general-quality diff rubric or an extra lens for `review-lead`. |
 | Where are phase and gate events recorded? | [`run-event-log`](../../plugins/agile-agents-core/skills/run-event-log/SKILL.md) defines the supervisor's ordered, append-only record of a run. |
 | Has a run or phase exceeded its allowance? | [`cost-budget`](../../plugins/agile-agents-core/skills/cost-budget/SKILL.md) compares measured usage to configured caps; it does not ask agents to estimate spend. |
 | Does an evaluation artifact meet a stated criterion? | [`acceptance-grading`](../../plugins/agile-agents-core/skills/acceptance-grading/SKILL.md) distinguishes a demonstrated pass, a demonstrated failure and an unverified claim. It is not PR review. |

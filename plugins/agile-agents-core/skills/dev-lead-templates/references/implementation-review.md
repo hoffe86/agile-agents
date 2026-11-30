@@ -71,11 +71,33 @@ author unchanged; do not substitute a prose guess for the failing check.
 
 ### Review payload
 
-Provide `review-lead` the diff (`git diff <base>...HEAD`), original requirement,
-per-task worker hand-offs or direct-authorship evidence records, current Stage 7
-content identity and gate results. Include which checks ran, whether the host
-started or why it was `not_applicable` / `undetermined`, and all `Existing tests
-modified` justifications.
+Send the actual changes for the scope verified at Stage 7. An empty committed
+range does not narrow a combined review.
+
+- **Committed PR/range:** use only the pinned comparison (`git diff <base>...<head>`
+  for a PR; `git diff <from> <to>` for an explicit two-endpoint diff). Read full
+  files at that revision with `git show <head>:<path>`, never from the checkout.
+- **Staged only:** send `git diff --cached <head>` and read full files from the
+  index with `git show :<path>`, not from a dirty working file.
+- **Uncommitted/combined:** include the committed comparison if in scope, then
+  the HEAD-to-index patch (`git diff --cached <head>`) and the index-to-worktree
+  patch (`git diff --`) separately, even if they cancel. Include the path and
+  actual bytes of each relevant untracked file; for a symlink read the link
+  itself, not its target.
+
+Preserve deletions and both paths of renames. Read removed content from the
+old path on that patch's before side. Supply the matching blobs when a patch
+only says that binary files differ. Authorized read-only access to the exact
+bytes is sufficient; do not paste secrets or binary files into prompts or logs
+or bypass a read restriction. Hashes identify content; they do not replace
+patches or file bytes. Before dispatch, match the assembled content
+and current scoped identity to the Stage 7 record. If stale or incomplete,
+stop and return to Stage 7 for re-verification.
+
+Give `review-lead` that payload and identity, the original requirement, per-task
+worker hand-offs or direct-authorship evidence, and gate results: which checks
+ran, whether the host started or why it was `not_applicable` / `undetermined`,
+and all `Existing tests modified` justifications.
 
 `test-reviewer` cannot independently judge an assertion change on evidence it
 never sees; an `undetermined` smoke result is a visible gap, not implied startup

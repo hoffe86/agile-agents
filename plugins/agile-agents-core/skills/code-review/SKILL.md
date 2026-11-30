@@ -9,7 +9,7 @@ description: >-
   project or repository — "review this codebase", "what tech debt do we have",
   "produce a quality report before the release". DO NOT USE FOR reviewing a
   diff, branch or PR inside the agent pipeline — that is the `review-lead` agent and
-  its five specialist lenses, which use different severity, id and owner
+  its independent lenses, which use different severity, id and owner
   conventions; loading this skill there produces a second, conflicting review.
 metadata:
   applies_to: all
@@ -23,12 +23,12 @@ Audit through four parallel analysis streams; rank findings and assign ownership
 
 This skill is the **standalone audit path**: a human points at a repository and asks "how healthy is this?". There is no diff, no orchestrator, and no specialist agents already running.
 
-**Inside the agent pipeline, do not load this skill.** There, `review-lead` orchestrates five read-only specialist agents (`code-reviewer`, `security-reviewer`, `test-reviewer`, `architecture-reviewer`, `infrastructure-reviewer`) over a *diff*, and this skill would spawn a second, competing fan-out under conventions that do not match:
+**Inside the agent pipeline, do not load this skill.** There, `review-lead` commissions fresh engineering peers and dedicated security, test and data reviewers over a *diff*. This skill would spawn a second, competing fan-out under conventions that do not match:
 
 | | This skill (standalone audit) | The pipeline (`review-lead` + lenses) |
 |---|---|---|
 | Input | a whole repository | a diff (`git diff <base>...HEAD`) |
-| Fan-out | 4 explore agents it launches itself | 5 specialist agents, dispatched by `review-lead` |
+| Fan-out | 4 explore agents it launches itself | Applicable independent lenses, dispatched by `review-lead` |
 | Severity | 🔴 Critical / 🟠 High / 🟡 Medium / 🟢 Low | 🔴 Critical / 🟠 Major / 🟡 Minor / 🔵 Nit |
 | Finding ids | `SEC-01`, `ARCH-03`, `CODE-07` | `C1`, `M1`, `m1`, `N1` |
 | Owner | 🤖 Agent vs 👤 User | `coding` / `infrastructure` / `architect` |

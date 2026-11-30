@@ -143,7 +143,7 @@ if kind == "gate_check":
         raise SystemExit("partial test_bar requires not_applicable applicability and a reason")
 if kind == "handoff_received":
     allowed(p, {"from_agent", "sentinel"})
-    workers = {"architect", "backlog-manager", "bootstrapper", "capability-scout", "coding", "data-scientist", "infrastructure", "review-lead", "code-reviewer", "security-reviewer", "architecture-reviewer", "infrastructure-reviewer", "test-reviewer", "data-reviewer"}
+    workers = {"architect", "backlog-manager", "bootstrapper", "capability-scout", "coding", "data-scientist", "infrastructure", "review-lead", "security-reviewer", "test-reviewer", "data-reviewer"}
     if p.get("from_agent") not in workers or not isinstance(p.get("sentinel"), str) or not p["sentinel"].strip():
         raise SystemExit("handoff_received requires a worker payload.from_agent and non-empty sentinel")
 if kind == "run_complete":

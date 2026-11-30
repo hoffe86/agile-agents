@@ -167,7 +167,7 @@ class ModelSetupInstructionTests(unittest.TestCase):
 class ModelSetupStructuralTests(unittest.TestCase):
     def test_shipped_agents_have_advisory_tiers_but_no_native_model_pins(self):
         agents = list((ROOT / "plugins").rglob("*.agent.md"))
-        self.assertEqual(len(agents), 15)
+        self.assertEqual(len(agents), 12)
         for path in agents:
             with self.subTest(agent=path.stem):
                 data = yaml.safe_load(path.read_text(encoding="utf-8").split("---", 2)[1])

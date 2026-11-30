@@ -99,7 +99,7 @@ or threat-analysis requests still receive the neutral analysis below.
   model. Cite [STRIDE](https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats),
   OWASP / CWE / LLM references and evidence in this review only. Do not write threat
   reports, generate patches or launch nested analysis. Architectural boundary findings
-  do not replace the independent `architecture-reviewer` lens when applicable.
+  do not replace the independent `architect` review lens when applicable.
 
 ## Review priorities (in order)
 

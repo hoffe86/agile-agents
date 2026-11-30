@@ -45,8 +45,8 @@
     "security-review"). A shared name could never be validated, because
     backticked agent names are skipped so that "delegate to `test-reviewer`" is
     not read as a skill — so deleting the same-named skill left this script
-    green. Agents now take the `-reviewer` suffix and skills keep `-review`,
-    which removes the overlap and puts those skill references back under audit.
+    green. Engineering peers keep their discipline names, dedicated reviewers
+    have separate names, and their review skills never reuse agent names.
     **Do not re-introduce a name that is both**: no purely name-based rule can
     tell "agent named in prose" from "skill that vanished".
 #>

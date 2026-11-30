@@ -57,8 +57,9 @@ Sources (consulted 2026-10-15; documentation, not runtime verification):
 The current [ADR 0007](../../../../../docs/adr/0007-model-tier-convention.md)
 assignment for `dev-lead` is `heavy`: planning/decomposition, acceptance coverage,
 risk sequencing, and gate judgement require deep reasoning. The roster has 0 light,
-4 mid, and 11 heavy agents; `light` remains supported. This advisory policy does not
-select a runtime model. Confirm availability, approval and task suitability before
+4 mid, and 8 heavy agents; `light` remains supported. An engineering peer uses
+the same native per-agent preference as its discipline's author; review skills
+do not select or override a model. Confirm availability, approval and task suitability before
 manual configuration; no model recommendations are shipped.
 
 Profile tier values are ordered nonempty lists of model IDs.

@@ -8,14 +8,16 @@ import yaml
 
 AGENTS = Path(__file__).resolve().parents[2] / "plugins" / "agile-agents-core" / "agents"
 REVIEW_ONLY = (
-    "architecture-reviewer",
-    "code-reviewer",
     "data-reviewer",
-    "infrastructure-reviewer",
     "security-reviewer",
     "test-reviewer",
     "review-lead",
 )
+PEER_LENSES = {
+    "coding": "code-diff-review",
+    "architect": "architecture-diff-review",
+    "infrastructure": "infrastructure-diff-review",
+}
 READ_ONLY_CONTRACT = (
     "Tool availability is not authorization.",
     "Read-only is effect-based:",
@@ -54,11 +56,26 @@ class AgentToolGrantTests(unittest.TestCase):
             for marker in READ_ONLY_CONTRACT:
                 with self.subTest(agent=name, marker=marker):
                     self.assertIn(marker, prompt)
-        self.assertIn(
-            'agents: ["code-reviewer", "security-reviewer", "test-reviewer", '
-            '"data-reviewer", "architecture-reviewer", "infrastructure-reviewer"]',
-            (AGENTS / "review-lead.agent.md").read_text(encoding="utf-8"),
-        )
+
+    def test_review_dispatch_resolves_all_six_independent_lenses(self):
+        lead = AGENTS / "review-lead.agent.md"
+        self.assertCountEqual(frontmatter(lead)["agents"],
+                              [*PEER_LENSES, "security-reviewer", "test-reviewer", "data-reviewer"])
+        prompt = lead.read_text(encoding="utf-8")
+        self.assertIn("Mode: review\nRevision:", prompt)
+        self.assertIn("Never resume the author", prompt)
+        for agent, skill in PEER_LENSES.items():
+            with self.subTest(agent=agent):
+                self.assertIn(f"`{agent}` in review mode (`{skill}`)", prompt)
+                entry = (AGENTS / f"{agent}.agent.md").read_text(encoding="utf-8")
+                header = " ".join(entry.split("**Mode check first:**", 1)[1].split("\n## ", 1)[0].split())
+                for required in ("`Mode: review`", "`Revision: <content identity>`",
+                                 "fresh invocation", "read-only by effect", "stop without acting",
+                                 "`reviewer-read-only-rules`", f"`{skill}`"):
+                    self.assertIn(required, header)
+                folder = AGENTS.parent / "skills" / skill
+                self.assertIn("(references/rubric.md)", (folder / "SKILL.md").read_text(encoding="utf-8"))
+                self.assertIn("Revision:", (folder / "references/rubric.md").read_text(encoding="utf-8"))
 
     def test_capability_scout_remains_proposal_only_with_all_tools_granted(self):
         prompt = (AGENTS / "capability-scout.agent.md").read_text(encoding="utf-8")

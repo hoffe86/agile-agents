@@ -53,6 +53,9 @@ both emitters and the trajectory checker.
 The v2 schema has a versioned `$id` and the trajectory validator enforces its UTC
 cutoff. Existing append-only logs are archived byte-for-byte; do not rewrite or
 backfill them. Unversioned historical events are not current v2 compliance evidence.
+The v2 reader retains retired worker identities for historical records; new
+events use the current roster. Peer lens reports remain inside `review-lead`'s
+window, not separate worker hand-offs to `dev-lead`.
 
 ## Who emits what
 

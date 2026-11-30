@@ -1032,7 +1032,16 @@ RECIPE_CONTENT = {
     7: ("scripts/run-gate.sh", "quality_gates.test_bar.<check>.command",
         "testing.smoke.command", "content hashes of relevant untracked files",
         "before **and** after verification", "structured failure report"),
-    8: ("git diff <base>...HEAD", "Existing tests modified",
+    8: ("scope verified at Stage 7", "only the pinned comparison (`git diff <base>...<head>`",
+        "`git show <head>:<path>`, never from the checkout",
+        "**Staged only:** send `git diff --cached <head>`",
+        "`git show :<path>`, not from a dirty working file",
+        "include the committed comparison if in scope",
+        "HEAD-to-index patch (`git diff --cached <head>`)",
+        "index-to-worktree patch (`git diff --`) separately",
+        "actual bytes of each relevant untracked file", "deletions and both paths of renames",
+        "old path on that patch's before side", "match the assembled content and current scoped identity",
+        "If stale or incomplete, stop and return to Stage 7", "Existing tests modified",
         "CREATE TABLE IF NOT EXISTS findings", "id TEXT PRIMARY KEY",
         "severity TEXT", "owner TEXT",
         "dev-lead (direct author) | coding | data-scientist | infrastructure | architect",
@@ -1510,7 +1519,7 @@ class InstructionTests(unittest.TestCase):
         self.assertIn("Strictly read-only", review)
         self.assertIn("You do not perform a review lens yourself", review)
         self.assertIn("Dispatch all applicable specialists in parallel", review)
-        self.assertIn("Always invoke `code-reviewer` and `security-reviewer`", review)
+        self.assertIn("Always invoke `coding` and `security-reviewer`", review)
         self.assertIn("dev-lead: <directly-authored findings>", self.files["handoff-contracts"])
         handoffs = " ".join(self.files["handoff-contracts"].split())
         self.assertIn("This is not a worker hand-off", handoffs)
@@ -1590,7 +1599,7 @@ def boundary_contract_errors(files):
         errors.append("explicit ADR request guard missing")
 
     blocked_routes = {
-        "architecture-reviewer": ("architecture-design", "architecture-decision-records",
+        "architecture-diff-review": ("architecture-design", "architecture-decision-records",
                                   "acquire-codebase-knowledge", "threat-model-analyst"),
         "security-reviewer": ("security-review", "threat-model-analyst"),
     }
@@ -1615,15 +1624,15 @@ def boundary_contract_errors(files):
                      "Decision gaps for human resolution:",
                      "https://arc42.org/overview", "https://c4model.com/",
                      "https://adr.github.io/madr/", "independent `security-reviewer`"):
-        if required not in prose["architecture-reviewer"]:
+        if required not in prose["architecture-diff-review"]:
             errors.append("architecture analysis missing " + required)
     for recipe in ("ADRs that should exist:", "plus an ADR if irreversible"):
-        if recipe in prose["architecture-reviewer"]:
+        if recipe in prose["architecture-diff-review"]:
             errors.append("architecture report requests ADR authoring")
     for required in ("lockfiles", "CVEs", "provenance", "integrity", "across files",
                      "entry points to sinks", "framework controls", "reachability",
                      "business-logic abuse", "race conditions", "rate limits",
-                     "independent `architecture-reviewer`"):
+                     "independent `architect` review lens"):
         if required not in prose["security-reviewer"]:
             errors.append("security analysis missing " + required)
     for requirement in ("actual versions", "authoritative advisories/documentation",
@@ -1634,7 +1643,7 @@ def boundary_contract_errors(files):
             errors.append("security evidence missing " + requirement)
 
     lead = files["review-lead"]
-    for lens in ("code-reviewer", "security-reviewer"):
+    for lens in ("coding", "security-reviewer"):
         if "| **Always** | `" + lens + "`" not in lead:
             errors.append("unconditional dispatch missing " + lens)
     for owner in ("review-lead", "dev-lead"):
@@ -1669,8 +1678,12 @@ class InstructionBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.files = {
             name: (CORE / "agents" / (name + ".agent.md")).read_text(encoding="utf-8")
-            for name in ("dev-lead", "review-lead", "architecture-reviewer", "security-reviewer")
+            for name in ("dev-lead", "review-lead", "security-reviewer")
         }
+        architecture_lens = CORE / "skills/architecture-diff-review"
+        self.files["architecture-diff-review"] = "\n".join(
+            (architecture_lens / path).read_text(encoding="utf-8")
+            for path in ("SKILL.md", "references/rubric.md"))
         for name in ("engineering-judgement", "architecture-decision-records"):
             self.files[name] = (CORE / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
 
@@ -1684,11 +1697,37 @@ class InstructionBoundaryTests(unittest.TestCase):
     def test_instruction_boundaries_match(self):
         self.assertEqual(boundary_contract_errors(self.files), [])
 
+    def test_review_lead_passes_scoped_content_to_every_lens(self):
+        lead = " ".join(self.files["review-lead"].split())
+        for clause in ("implementation-review.md#review-payload",
+                       "Stage 7 scope and identity, not a fresh branch diff",
+                       "every lens the same scoped patches, access to the matching file versions",
+                       "If evidence is missing or stale, stop"):
+            with self.subTest(clause=clause):
+                self.assertIn(clause, lead)
+
+    def test_peer_rubrics_keep_their_policy_boundaries(self):
+        for lens, clauses in {
+            "code": ("`cloud-native-patterns` §7",
+                     "go to `security-reviewer` without a parallel quality grade"),
+            "architecture": ("applicable platform's guidance or a neutral source",),
+            "infrastructure": ("Persisted, long-lived or exposed credentials → 🔴 Critical",
+                               "short-lived managed-store secret or OIDC token injected only for the authorized job",
+                               "neither persisted nor exposed, **when solution policy allows it**",
+                               "**Run secret scanning unconditionally**", "otherwise `search`",
+                               "stateful replacement as 🔴 Critical until"),
+        }.items():
+            path = CORE / "skills" / f"{lens}-diff-review/references/rubric.md"
+            rubric = " ".join(path.read_text(encoding="utf-8").split())
+            for clause in clauses:
+                with self.subTest(lens=lens, clause=clause):
+                    self.assertIn(clause, rubric)
+
     def test_prose_obligations_allow_whitespace_reflow(self):
         for name, phrase in (
             ("security-reviewer", "across files"),
             ("security-reviewer", "entry points to sinks"),
-            ("architecture-reviewer", "Source context"),
+            ("architecture-diff-review", "Source context"),
             ("engineering-judgement", "explicit human request"),
             ("dev-lead", "owns mandatory secret scanning"),
             ("security-reviewer", "otherwise sweep the diff yourself with `search`"),
@@ -1721,16 +1760,16 @@ class InstructionBoundaryTests(unittest.TestCase):
 
     def test_architecture_report_requests_decisions_not_new_adrs(self):
         self.assert_mutation_detected(
-            "architecture-reviewer", "Decision gaps for human resolution:",
+            "architecture-diff-review", "Decision gaps for human resolution:",
             "ADRs that should exist:", "architecture report requests ADR authoring")
         self.assert_mutation_detected(
-            "architecture-reviewer",
+            "architecture-diff-review",
             "cite existing rationale or report a decision gap if irreversible",
             "plus an ADR if irreversible", "architecture report requests ADR authoring")
 
     def test_automatic_authoring_routes_fail_even_with_read_only_warning(self):
         routes = {
-            "architecture-reviewer": ("architecture-design", "architecture-decision-records",
+            "architecture-diff-review": ("architecture-design", "architecture-decision-records",
                                       "acquire-codebase-knowledge", "threat-model-analyst"),
             "security-reviewer": ("security-review", "threat-model-analyst"),
         }
@@ -1744,15 +1783,15 @@ class InstructionBoundaryTests(unittest.TestCase):
 
     def test_substantive_read_only_analysis_cannot_be_removed(self):
         for reviewer, marker, expected in (
-            ("architecture-reviewer", "Source context", "architecture analysis missing Source context"),
-            ("architecture-reviewer", "decision gap", "architecture analysis missing decision gap"),
+            ("architecture-diff-review", "Source context", "architecture analysis missing Source context"),
+            ("architecture-diff-review", "decision gap", "architecture analysis missing decision gap"),
             ("security-reviewer", "entry points to sinks",
              "security analysis missing entry points to sinks"),
             ("security-reviewer", "STRIDE", "security-reviewer analysis missing STRIDE"),
-            ("architecture-reviewer", "independent `security-reviewer`",
+            ("architecture-diff-review", "independent `security-reviewer`",
              "architecture analysis missing independent `security-reviewer`"),
-            ("security-reviewer", "independent `architecture-reviewer`",
-             "security analysis missing independent `architecture-reviewer`"),
+            ("security-reviewer", "independent `architect` review lens",
+             "security analysis missing independent `architect` review lens"),
         ):
             with self.subTest(reviewer=reviewer, marker=marker):
                 self.assert_mutation_detected(reviewer, marker, "removed", expected)
@@ -1794,7 +1833,7 @@ class InstructionBoundaryTests(unittest.TestCase):
             "secret pattern missing AKIA[0-9A-Z]{16}")
 
     def test_unconditional_lenses_cannot_be_downgraded(self):
-        for lens in ("code-reviewer", "security-reviewer"):
+        for lens in ("coding", "security-reviewer"):
             with self.subTest(lens=lens):
                 self.assert_mutation_detected(
                     "review-lead", "| **Always** | `" + lens + "`",
@@ -2110,12 +2149,12 @@ class AgentMetadataTests(unittest.TestCase):
 
     def test_core_inventory_and_assignments_are_preserved(self):
         expected = {
-            "architect": "heavy", "architecture-reviewer": "heavy",
+            "architect": "heavy",
             "backlog-manager": "mid", "bootstrapper": "mid",
-            "capability-scout": "heavy", "code-reviewer": "heavy",
+            "capability-scout": "heavy",
             "coding": "mid", "data-reviewer": "heavy",
             "data-scientist": "heavy", "dev-lead": "heavy",
-            "infrastructure-reviewer": "heavy", "infrastructure": "mid",
+            "infrastructure": "mid",
             "review-lead": "heavy", "security-reviewer": "heavy",
             "test-reviewer": "heavy",
         }
@@ -2499,7 +2538,7 @@ class SkillMetadataTests(unittest.TestCase):
 
     def test_repository_scope_inventory_and_unique_names(self):
         paths = sorted((ROOT / "plugins").glob("*/skills/*/SKILL.md"))
-        self.assertEqual(len(paths), 25)
+        self.assertEqual(len(paths), 28)
         scopes, names = [], []
         for path in paths:
             with self.subTest(path=path):
@@ -2508,7 +2547,7 @@ class SkillMetadataTests(unittest.TestCase):
                 self.checker.FRONTMATTER.match(path.read_text(encoding="utf-8")).group(1))
             scopes.append(data["metadata"]["applies_to"])
             names.append(data["name"])
-        self.assertEqual(scopes.count("all"), 25)
+        self.assertEqual(scopes.count("all"), 28)
         self.assertEqual(len(scopes) - scopes.count("all"), 0)
         for path in (CORE / "agents").glob("*.agent.md"):
             data = self.checker.yaml.safe_load(
@@ -2693,15 +2732,15 @@ class ScopeCountDriftTests(unittest.TestCase):
         actual = self.checker.actual_facts(str(ROOT))
         claimed = self.checker.claimed_facts(
             (ROOT / ".github/copilot-instructions.md").read_text(encoding="utf-8"))
-        self.assertEqual((actual["all_scopes"], actual["scoped"]), (25, 0))
+        self.assertEqual((actual["all_scopes"], actual["scoped"]), (28, 0))
         self.assertEqual(self.checker.compare(actual, claimed), [])
 
     def test_stale_and_removed_scope_claims_fail(self):
         actual = self.checker.actual_facts(str(ROOT))
         text = (ROOT / ".github/copilot-instructions.md").read_text(encoding="utf-8")
-        for replacement in ("24 `all` / 0 scoped", "25 `all` / 1 scoped", "not counted"):
+        for replacement in ("27 `all` / 0 scoped", "28 `all` / 1 scoped", "not counted"):
             with self.subTest(replacement=replacement):
-                changed = text.replace("25 `all` / 0 scoped", replacement)
+                changed = text.replace("28 `all` / 0 scoped", replacement)
                 self.assertTrue(self.checker.compare(actual, self.checker.claimed_facts(changed)))
 
     def test_count_reads_nested_annotation_not_body_or_fixed_inventory(self):
