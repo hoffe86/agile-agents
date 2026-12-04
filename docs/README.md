@@ -54,8 +54,10 @@ only existing canvas actions, never shell commands or commands configured in the
 profile. The hamburger menu includes pin controls;
 pins are stored separately beside session drafts, scoped to the workspace and
 session, and survive reopening the canvas. They do not change profile YAML or
-generated guidance. Saving still requires validation and approval of the exact
-draft in **Review changes**.
+generated guidance. **Save profile** opens a dialog with the configuration
+checks and the exact diff; the profile is written only after errors are resolved
+and that exact draft is approved there. **Review changes** shows the same diff
+without approving it.
 
 For primary languages, the **+** button at the end of the tag list opens a dialog with recommendations and
 a custom-name option. An optional version is stored as text. Confirming appends
@@ -78,11 +80,11 @@ Applying keeps the field's form — a string stays a string unless an argument
 contains whitespace, and a list stays a list — and quotes arguments only when
 YAML requires it.
 
-Fields present in a profile but absent from the current template are grouped
-behind **Show fields outside the current template**. The agent plugin no longer
-reads them. They are never removed automatically; **Clean up…** lists them and,
-after confirmation, removes them with their inline comments from the session
-draft only.
+Fields present in a profile but absent from the current template are hidden
+from the form; the agent plugin no longer reads them. They are never removed
+automatically: **Clean up unused fields** in the menu opens a dialog listing them
+with their values, and removes the selected ones with their inline comments from
+the session draft only.
 
 Every template field is available in the canvas. Fields the profile lacks are
 listed as *Not in profile*; **Add with template default** inserts the template's
@@ -128,8 +130,11 @@ After installing or updating core, ask the default agent to reload extensions an
 agent-facing action, `status`, is read-only. No Copilot SDK package installation
 is needed: the runtime supplies it.
 
-The **Fields** view shows one tab per section, starting with the six required
-values and verification configuration. Tabs show field counts and an error
+The **Fields** view starts with an **Overview** of the central solution facts
+(project, engagement context and repository), gathered from several sections and
+edited only there. Verification configuration and one tab per remaining section
+follow; required values stay in their own sections, marked with `*`. Tabs show
+field counts and an error
 marker, support arrow/Home/End keys, and search narrows each tab to matches.
 Tabs that do not fit a narrow canvas move into a **More** menu that carries their
 counts and error markers and supports Up/Down/Home/End; the selected tab always stays visible.
@@ -137,7 +142,8 @@ Below each tab's header, related settings are grouped into boxed subsections by
 their parent path (for example *test bar › lint*); a section's top-level settings
 form **General**. A central switch (`enabled`, or an e2e `framework` of `none`)
 leads its box; while it is off, its dependent settings are hidden unless they
-have validation errors. Origin labels distinguish existing,
+have validation errors. A field with errors shows a red icon whose tooltip
+lists the messages on hover or focus. Origin labels distinguish existing,
 unknown, edited and unconfirmed template values. Read-only discovery suggests
 only root language manifests and a `docs/` directory; it never infers commands,
 compliance decisions or budgets. **YAML** supports missing/custom keys and manual

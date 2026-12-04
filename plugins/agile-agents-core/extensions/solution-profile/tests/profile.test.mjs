@@ -371,14 +371,18 @@ test("pin validation rejects unknown shapes and keeps Save permanently separate"
     assert.throws(() => normalizePreferences({ pinned: ["yaml"], token: "not-a-preference" }), TypeError);
 });
 
-test("all command entry points use the same busy and exact-draft Save restrictions", () => {
+test("Save opens the review dialog; only confirming requires a reviewed, valid exact draft", () => {
     const state = { errors: [], dirty: true, hash: "current" };
     const context = { state, busy: false, yamlChanged: false, reviewedHash: null };
-    assert.match(unavailableReason("save", context), /exact diff/);
-    assert.equal(unavailableReason("save", { ...context, reviewedHash: "current" }), "");
-    assert.match(unavailableReason("save", { ...context, reviewedHash: "old" }), /exact diff/);
-    assert.match(unavailableReason("save", { ...context, reviewedHash: "current", yamlChanged: true }), /Apply/);
-    assert.match(unavailableReason("save", { ...context, state: { ...state, errors: [{}] } }), /errors/);
+    assert.equal(unavailableReason("save", context), "");
+    assert.equal(unavailableReason("save", { ...context, state: { ...state, errors: [{}] } }), "");
+    assert.match(unavailableReason("save", { ...context, yamlChanged: true }), /Apply/);
+    assert.match(unavailableReason("confirm-save", context), /exact diff/);
+    assert.equal(unavailableReason("confirm-save", { ...context, reviewedHash: "current" }), "");
+    assert.match(unavailableReason("confirm-save", { ...context, reviewedHash: "old" }), /exact diff/);
+    assert.match(unavailableReason("confirm-save", { ...context, reviewedHash: "current", yamlChanged: true }), /Apply/);
+    assert.match(unavailableReason("confirm-save", { ...context, reviewedHash: "current", state: { ...state, errors: [{}] } }), /errors/);
+    assert.match(unavailableReason("confirm-save", { ...context, reviewedHash: "current", busy: true }), /Wait/);
     assert.match(unavailableReason("apply-yaml", context), /no unapplied/);
     assert.equal(unavailableReason("apply-yaml", { ...context, yamlChanged: true }), "");
     assert.ok(commands.every(command => unavailableReason(command.id, { ...context, busy: true })));
@@ -386,6 +390,14 @@ test("all command entry points use the same busy and exact-draft Save restrictio
     assert.match(unavailableReason("save", { ...context, state: { ...state, dirty: false } }), /matches/);
     assert.equal(unavailableReason("save", { ...context, reviewedHash: "current",
         state: { ...state, dirty: false, generation: { status: "failed" } } }), "");
+});
+
+test("Clean up unused fields is available only for out-of-template fields without unapplied YAML", () => {
+    const context = { busy: false, yamlChanged: false, reviewedHash: null };
+    const withUnused = { errors: [], fields: [{ key: "custom.old", outOfTemplate: true }] };
+    assert.equal(unavailableReason("cleanup", { ...context, state: withUnused }), "");
+    assert.match(unavailableReason("cleanup", { ...context, state: { errors: [], fields: [{ key: "identity.project_name", outOfTemplate: false }] } }), /No fields/);
+    assert.match(unavailableReason("cleanup", { ...context, state: withUnused, yamlChanged: true }), /Apply/);
 });
 
 test("adding a language preserves existing entries, comments and all unrelated bytes", () => {

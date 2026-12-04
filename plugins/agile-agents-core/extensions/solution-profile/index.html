@@ -45,10 +45,10 @@
           </details>
         </div>
       </details>
-      <button id="save" data-action="save" type="button" class="primary" disabled>Save profile</button>
+      <button id="save" data-action="save" type="button" class="primary" aria-haspopup="dialog" disabled>Save profile…</button>
       <div id="pinned" class="pinned" role="group" aria-label="Pinned actions" hidden></div>
     </div>
-    <p id="save-hint" class="muted">Review the diff to enable Save.</p>
+    <p id="save-hint" class="muted">Save opens the checks and the exact diff for approval.</p>
   </div>
   <main id="main">
     <p class="notice">Edits are kept as a session draft. Only <strong>Save profile</strong>
@@ -58,11 +58,6 @@
     <p id="message" role="status" aria-live="polite"></p>
     <h2 id="view-title" tabindex="-1">Fields</h2>
     <section id="form-view" aria-label="Profile fields">
-      <label id="out-of-template-option" class="field-option" hidden>
-        <input id="show-out-of-template" type="checkbox" aria-controls="fields">
-        Show fields outside the current template (<span id="out-of-template-count">0</span>)
-      </label>
-      <p id="out-of-template-note" class="muted" hidden>These fields are still present in the profile YAML but are not in the current template. They are no longer used by the agent plugin. They are preserved until you clean them up; cleanup only changes the session draft, so review the diff before Save.</p>
       <div id="fields"></div>
     </section>
     <section id="yaml-view" aria-label="YAML editor" hidden>
@@ -76,13 +71,7 @@
       <h2>Changes from disk snapshot</h2>
       <p class="muted">Review all consequential changes, especially permissions, budgets and commands.</p>
       <pre id="diff" tabindex="0" aria-label="YAML diff"></pre>
-      <label class="review"><input id="reviewed" type="checkbox"> I reviewed this exact draft and approve saving it and regenerating AGENTS.md.</label>
-    </section>
-    <section aria-label="Validation" class="validation">
-      <h2>Configuration checks</h2>
-      <p class="muted">Checks required values, template types and key gate rules. This does not execute
-        commands, certify the full profile or verify startup.</p>
-      <ul id="issues"></ul>
+      <p class="muted">Approve the exact draft in the <strong>Save profile</strong> dialog.</p>
     </section>
     <details id="disk-panel">
       <summary>Disk and recovery</summary>
@@ -198,13 +187,42 @@
     <form id="cleanup-form">
       <div class="dialog-heading">
         <h2 id="cleanup-title">Clean up unused fields</h2>
+        <button id="close-cleanup" type="button">Close</button>
       </div>
-      <p id="cleanup-description">Remove these fields and their inline comments from the draft. The agent plugin no longer reads them. The profile file changes only when you review and Save.</p>
-      <ul id="cleanup-list" class="cleanup-list"></ul>
+      <p id="cleanup-description">These fields are in the profile YAML but not in the current template, so the agent plugin no longer reads them. Removing them also removes their inline comments from the session draft; the file changes only when you review and Save.</p>
+      <fieldset class="cleanup-fieldset">
+        <legend>Fields outside the template</legend>
+        <label class="cleanup-all"><input id="cleanup-all" type="checkbox"> Select all</label>
+        <ul id="cleanup-list" class="cleanup-list"></ul>
+      </fieldset>
       <p id="cleanup-error" class="field-error" role="alert" tabindex="-1" hidden></p>
       <div class="dialog-actions">
         <button id="cancel-cleanup" type="button">Cancel</button>
-        <button type="submit" class="danger-button">Remove from draft</button>
+        <button id="confirm-cleanup" type="submit" class="danger-button">Remove selected</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="save-dialog" aria-labelledby="save-title">
+    <form id="save-form">
+      <div class="dialog-heading">
+        <h2 id="save-title">Save profile</h2>
+        <button id="close-save" type="button" aria-label="Close save dialog">Close</button>
+      </div>
+      <section aria-labelledby="checks-title">
+        <h3 id="checks-title">Configuration checks</h3>
+        <p class="muted">Checks required values, template types and key gate rules. This does not execute
+          commands, certify the full profile or verify startup.</p>
+        <ul id="issues"></ul>
+      </section>
+      <section aria-labelledby="save-diff-title">
+        <h3 id="save-diff-title">Changes from disk snapshot</h3>
+        <pre id="save-diff" tabindex="0" aria-label="YAML diff to save"></pre>
+      </section>
+      <label class="review"><input id="reviewed" type="checkbox"> I reviewed this exact draft and approve saving it and regenerating AGENTS.md.</label>
+      <p id="confirm-hint" class="muted" role="status"></p>
+      <div class="dialog-actions">
+        <button id="cancel-save" type="button">Cancel</button>
+        <button id="confirm-save" data-action="confirm-save" data-label="Save profile" type="submit" class="primary" disabled>Save profile</button>
       </div>
     </form>
   </dialog>

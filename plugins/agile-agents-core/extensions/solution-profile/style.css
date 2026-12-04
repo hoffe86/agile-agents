@@ -119,8 +119,15 @@ dialog::backdrop { background: #0008; }
 .tags li:hover > .tag-tip, .tag:focus-visible + .tag-tip { display: block; }
 .tags li.tip-dismissed > .tag-tip { display: none; }
 .danger-button { color: var(--danger); border-color: var(--danger); }
-.out-of-template-fields > .danger-button { margin-bottom: 12px; }
-.cleanup-list { font-family: var(--font-mono, ui-monospace, monospace); padding-left: 20px; overflow-wrap: anywhere; }
+#cleanup-dialog { width: min(640px, calc(100vw - 32px)); }
+.cleanup-fieldset { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin: 0 0 12px; }
+.cleanup-fieldset legend { font-weight: 600; padding: 0 4px; }
+.cleanup-all { display: flex; gap: 8px; align-items: center; padding: 4px 0 8px; border-bottom: 1px solid var(--border); }
+.cleanup-list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow: auto; }
+.cleanup-list li + li { border-top: 1px solid var(--border); }
+.cleanup-list label { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: start; padding: 8px 0; }
+.cleanup-list code { overflow-wrap: anywhere; }
+.cleanup-value { grid-column: 2; color: var(--muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 4.5em; overflow: hidden; }
 #command-results { margin-top: 12px; }
 html { scroll-padding-top: 180px; }
 input:not([type="checkbox"]), select, textarea {
@@ -129,9 +136,6 @@ input:not([type="checkbox"]), select, textarea {
 }
 textarea { resize: vertical; font-size: 13px; line-height: 1.6; tab-size: 2; }
 input[type="checkbox"] { width: 20px; height: 20px; margin: 0 8px 0 0; vertical-align: middle; }
-.field-option { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: 12px 0 4px; font-weight: 600; }
-.field-option input { flex: 0 0 auto; }
-.out-of-template-fields { border-style: dashed; }
 .group { padding: 18px; border: 1px solid var(--border); border-radius: 9px; margin: 16px 0; }
 .tab-bar { display: flex; align-items: flex-end; gap: 4px; margin: 16px 0 0; border-bottom: 1px solid var(--border); }
 .tabs { display: flex; gap: 4px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
@@ -190,14 +194,21 @@ input[type="checkbox"] { width: 20px; height: 20px; margin: 0 8px 0 0; vertical-
   font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
   color: var(--surface); background: var(--fg); border-radius: 6px; box-shadow: 0 4px 12px #0003;
 }
-.help-button:hover ~ .help-tip, .help-tip:hover, .help-button:focus ~ .help-tip { display: block; }
+.help-button:hover + .help-tip, .help-tip:hover, .help-button:focus + .help-tip { display: block; }
 .field-head.tip-dismissed > .help-tip { display: none; }
 .field .path { font: 12px var(--font-mono, monospace); color: var(--muted); display: block; margin-top: 4px; overflow-wrap: anywhere; }
 .field .badge { display: inline-block; margin-top: 6px; }
 .hint { font-size: 12px; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .field-error { color: var(--danger); font-size: 13px; margin: 6px 0; }
 .invalid input, .invalid textarea, .invalid select { border-color: var(--danger); }
-.validation { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 20px; }
+#save-dialog { width: min(760px, calc(100% - 32px)); }
+#save-dialog h3 { font-size: 14px; margin: 16px 0 4px; }
+#save-diff { max-height: 40vh; overflow: auto; }
+#issues:empty::before { content: "No issues found."; color: var(--muted); }
+.error-button { color: var(--danger); }
+.error-button:hover, .error-button:focus-visible { color: var(--danger); }
+.error-button svg circle { fill: var(--danger); stroke: var(--danger); }
+.error-button svg path { stroke: var(--surface); }
 #issues { padding-left: 20px; font-size: 13px; }
 #issues li { margin: 8px 0; overflow-wrap: anywhere; }
 #error { padding: 14px; border: 1px solid var(--danger); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }

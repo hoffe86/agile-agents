@@ -11,7 +11,13 @@ let state;
 let busy = false;
 let yamlChanged = false;
 let reviewedHash = null;
-let activeTab = "required";
+let activeTab = "overview";
+// Central solution facts shown together; each field is edited only here, not in its section tab.
+const OVERVIEW_GROUPS = [
+    { title: "Project", keys: ["identity.project_name", "identity.codename", "identity.lifecycle_stage", "identity.owner", "identity.tech_lead"] },
+    { title: "Context", keys: ["engagement_context.engagement_type", "identity.customer", "identity.business_unit"] },
+    { title: "Repository", keys: ["identity.repo_url", "identity.default_branch"] },
+];
 let currentView = "form";
 let pinned = [];
 let preferencesBusy = false;
@@ -70,6 +76,13 @@ function saveState() {
     $("model-id").disabled = !customModel || !state || busy;
     $("model-id").required = customModel;
     $("save-hint").textContent = unavailableReason("save", { state, busy, yamlChanged, reviewedHash }) ||
+        "Save opens the checks and the exact diff for approval.";
+    $("close-save").disabled = false;
+    $("close-cleanup").disabled = false;
+    if ($("cleanup-list").childElementCount) syncCleanup();
+    $("cancel-save").disabled = busy;
+    $("reviewed").disabled = !state || busy || !!state.errors.length;
+    $("confirm-hint").textContent = unavailableReason("confirm-save", { state, busy, yamlChanged, reviewedHash }) ||
         "Save writes the profile and regenerates AGENTS.md using the bundled generator.";
 }
 
@@ -171,13 +184,41 @@ function closeCommands() {
     if (commandOpener?.isConnected && !commandOpener.disabled) commandOpener.focus();
 }
 
-let cleanupKeys = [];
+let cleanupFields = [];
 let cleanupOpener;
-function openCleanup(fields, opener) {
-    if (yamlChanged) { error("Apply your YAML edits to the draft before cleaning up fields."); return; }
-    cleanupKeys = fields.map(f => f.keys);
-    cleanupOpener = opener;
-    $("cleanup-list").replaceChildren(...fields.map(f => element("li", f.key)));
+function cleanupPreview(value) {
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    return text === undefined || text === "" ? "(empty)" : text;
+}
+
+function renderCleanup() {
+    cleanupFields = state.fields.filter(f => f.outOfTemplate);
+    $("cleanup-list").replaceChildren(...cleanupFields.map((field, index) => {
+        const input = element("input");
+        input.type = "checkbox";
+        input.checked = true;
+        input.dataset.cleanupIndex = String(index);
+        const label = element("label");
+        label.append(input, element("code", field.key), element("span", cleanupPreview(field.value), "cleanup-value"));
+        const item = element("li");
+        item.append(label);
+        return item;
+    }));
+    syncCleanup();
+}
+
+function syncCleanup() {
+    const boxes = [...$("cleanup-list").querySelectorAll("input[type=checkbox]")];
+    const selected = boxes.filter(box => box.checked).length;
+    $("cleanup-all").checked = selected === boxes.length && boxes.length > 0;
+    $("cleanup-all").indeterminate = selected > 0 && selected < boxes.length;
+    $("confirm-cleanup").disabled = busy || selected === 0;
+    $("confirm-cleanup").textContent = `Remove ${selected} selected`;
+}
+
+function openCleanup() {
+    cleanupOpener = document.activeElement;
+    renderCleanup();
     $("cleanup-error").hidden = true;
     $("cleanup-dialog").showModal();
     $("cancel-cleanup").focus();
@@ -185,8 +226,8 @@ function openCleanup(fields, opener) {
 
 function closeCleanup() {
     $("cleanup-dialog").close();
-    const opener = cleanupOpener?.isConnected ? cleanupOpener : $("show-out-of-template");
-    if (opener && !opener.disabled) opener.focus();
+    if (cleanupOpener?.isConnected && !cleanupOpener.disabled) cleanupOpener.focus();
+    else $("options").querySelector("summary").focus();
 }
 
 function closeLanguage() {
@@ -319,6 +360,21 @@ function openCommandEditor(field, opener) {
     $("command-executable").focus();
 }
 
+let saveOpener = null;
+function openSave() {
+    saveOpener = document.activeElement;
+    reviewedHash = null;
+    render();
+    $("save-dialog").showModal();
+    (state.errors.length ? $("cancel-save") : $("reviewed")).focus();
+}
+
+function closeSave() {
+    $("save-dialog").close();
+    if (saveOpener?.isConnected && !saveOpener.disabled) saveOpener.focus();
+    else $("save").focus();
+}
+
 function closeCommandEditor() {
     $("command-editor").close();
     const opener = commandEditorOpener?.isConnected ? commandEditorOpener
@@ -336,7 +392,8 @@ async function runCommand(id) {
         switchView(id);
         $("view-title").focus();
     } else if (id === "apply-yaml") await act("draft", { text: $("yaml").value });
-    else if (id === "save") await act("save", { reviewedHash });
+    else if (id === "save") openSave();
+    else if (id === "cleanup") openCleanup();
     else if (id === "compare") {
         busy = true;
         saveState();
@@ -480,12 +537,12 @@ function fieldControl(field) {
     }
     control.id = id;
     if (readOnlyCommand) {
-        control.setAttribute("aria-describedby", `${id}-hint`);
+        control.setAttribute("aria-describedby", problems.length ? `${id}-hint ${id}-error` : `${id}-hint`);
         if (problems.length) control.setAttribute("aria-invalid", "true");
     } else if (control.tagName !== "UL") {
         control.disabled = field.kind === "missing";
         control.dataset.missing = String(field.kind === "missing");
-        control.setAttribute("aria-describedby", `${id}-hint`);
+        control.setAttribute("aria-describedby", problems.length ? `${id}-hint ${id}-error` : `${id}-hint`);
         if (problems.length) control.setAttribute("aria-invalid", "true");
         control.addEventListener("change", async () => {
             try {
@@ -516,6 +573,23 @@ function fieldControl(field) {
     });
     help.addEventListener("blur", () => head.classList.remove("tip-dismissed"));
     head.addEventListener("mouseleave", () => head.classList.remove("tip-dismissed"));
+    if (problems.length) {
+        const errorTip = element("p", problems.map(p => p.message).join("\n"), "help-tip");
+        errorTip.id = `${id}-error`;
+        errorTip.setAttribute("role", "tooltip");
+        const errorButton = document.createElement("button");
+        errorButton.type = "button";
+        errorButton.className = "help-button error-button";
+        errorButton.dataset.error = field.key;
+        errorButton.setAttribute("aria-label", `${problems.length} validation ${problems.length === 1 ? "issue" : "issues"}`);
+        errorButton.setAttribute("aria-describedby", errorTip.id);
+        errorButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg>';
+        errorButton.addEventListener("keydown", event => {
+            if (event.key === "Escape") { head.classList.add("tip-dismissed"); event.stopPropagation(); }
+        });
+        errorButton.addEventListener("blur", () => head.classList.remove("tip-dismissed"));
+        head.append(errorButton, errorTip);
+    }
     head.append(help, hint);
     wrapper.append(control);
     if (field.kind === "missing" && "templateDefault" in field) {
@@ -533,7 +607,6 @@ function fieldControl(field) {
         edit.addEventListener("click", () => openCommandEditor(field, edit));
         wrapper.append(edit);
     }
-    for (const problem of problems) wrapper.append(element("p", problem.message, "field-error"));
     if (field.suggestion && (field.origin === "Unknown" || field.kind === "missing")) {
         wrapper.append(element("p", `Discovered (confirm): ${JSON.stringify(field.suggestion.value)} from ${field.suggestion.source}. Use the YAML editor to accept or correct it.`, "hint"));
     }
@@ -545,28 +618,21 @@ function renderFields() {
     const hiddenBy = dependentsOfDisabled();
     const matches = state.fields.filter(f => !hiddenBy.has(f.key) && `${f.key} ${f.hint}`.toLowerCase().includes(query));
     const outOfTemplate = matches.filter(f => f.outOfTemplate);
-    const showOutOfTemplate = $("show-out-of-template").checked;
-    const fields = matches.filter(f => !f.outOfTemplate || showOutOfTemplate);
-    const totalOutOfTemplate = state.fields.filter(f => f.outOfTemplate).length;
-    $("out-of-template-option").hidden = totalOutOfTemplate === 0;
-    $("out-of-template-count").textContent = String(totalOutOfTemplate);
-    $("out-of-template-note").hidden = !showOutOfTemplate || totalOutOfTemplate === 0;
-    const required = fields.filter(f => f.required);
-    const verification = fields.filter(f => !f.required && (f.key.startsWith("quality_gates.") || f.key.startsWith("testing.")));
-    const other = fields.filter(f => !required.includes(f) && !verification.includes(f));
+    const fields = matches.filter(f => !f.outOfTemplate);
+    const overviewKeys = OVERVIEW_GROUPS.flatMap(group => group.keys);
+    const overview = fields.filter(f => overviewKeys.includes(f.key));
+    const verification = fields.filter(f => f.key.startsWith("quality_gates.") || f.key.startsWith("testing."));
+    const other = fields.filter(f => !overview.includes(f) && !verification.includes(f));
     const container = $("fields");
     container.replaceChildren();
     const tabs = [
-        { id: "required", label: "Required", title: "Required basics", fields: required },
+        { id: "overview", label: "Overview", title: "Project overview", fields: overview, groups: OVERVIEW_GROUPS },
         { id: "verification", label: "Verification", title: "Verification commands and testing", fields: verification },
         ...[...new Set(other.map(f => f.key.split(".")[0]))].map(name => ({
             id: name, label: name.replaceAll("_", " "), title: name.replaceAll("_", " "),
             fields: other.filter(f => f.key.startsWith(`${name}.`)),
         })),
     ];
-    if (showOutOfTemplate && outOfTemplate.length) {
-        tabs.push({ id: "out-of-template", label: "Outside template", title: "Fields outside the current template", fields: outOfTemplate, outOfTemplate: true });
-    }
     const visible = tabs.filter(tab => tab.fields.length);
     if (visible.length) {
         if (!visible.some(tab => tab.id === activeTab)) activeTab = visible[0].id;
@@ -615,19 +681,11 @@ function renderFields() {
         });
         bar.append(tablist, more);
         const tab = visible.find(t => t.id === activeTab);
-        const panel = element("section", undefined, `group tab-panel${tab.outOfTemplate ? " out-of-template-fields" : ""}`);
+        const panel = element("section", undefined, "group tab-panel");
         panel.id = "tab-panel";
         panel.setAttribute("role", "tabpanel");
         panel.setAttribute("aria-labelledby", `tab-${tab.id}`);
         panel.append(element("h2", tab.title));
-        if (tab.outOfTemplate) {
-            const cleanup = element("button", `Clean up ${outOfTemplate.length === totalOutOfTemplate ? "all" : "shown"}…`, "danger-button");
-            cleanup.type = "button";
-            cleanup.id = "cleanup-open";
-            cleanup.setAttribute("aria-haspopup", "dialog");
-            cleanup.addEventListener("click", () => openCleanup(outOfTemplate, cleanup));
-            panel.append(cleanup);
-        }
         panel.append(...subsections(tab).map(group => {
             const box = element("section", undefined, "subsection");
             const heading = element("h3", group.title);
@@ -646,7 +704,7 @@ function renderFields() {
     }
     if (!fields.length) {
         const message = outOfTemplate.length
-            ? "Matching fields are outside the current template. Enable the option above to show them."
+            ? "Matching fields are outside the current template. Use Clean up unused fields in the menu to review them."
             : "No editable fields. Check the YAML view and validation messages.";
         container.append(element("p", message, "muted"));
     }
@@ -672,6 +730,11 @@ function dependentsOfDisabled() {
 
 // Fields sharing a parent path form one subsection; a domain tab's own top-level fields are "General".
 function subsections(tab) {
+    if (tab.groups) {
+        return tab.groups
+            .map(group => ({ path: group.title, title: group.title, fields: group.keys.map(key => tab.fields.find(f => f.key === key)).filter(Boolean) }))
+            .filter(group => group.fields.length);
+    }
     const groups = new Map();
     for (const field of tab.fields) {
         const path = field.key.split(".").slice(0, -1).join(".");
@@ -743,6 +806,7 @@ function render() {
     );
     $("yaml").value = state.text;
     $("diff").textContent = state.diff;
+    $("save-diff").textContent = state.diff || "(No YAML changes; Save retries AGENTS.md regeneration.)";
     $("reviewed").checked = reviewedHash === state.hash;
     $("issues").replaceChildren(...[
         ...state.errors.map(i => element("li", `Error: ${i.path || "YAML"} — ${i.message}`, "danger")),
@@ -756,10 +820,6 @@ function render() {
 }
 
 $("search").addEventListener("input", () => { switchView("form"); renderFields(); });
-$("show-out-of-template").addEventListener("change", e => {
-    if (e.target.checked) activeTab = "out-of-template";
-    renderFields();
-});
 function selectTab(id, focus) {
     activeTab = id;
     renderFields();
@@ -816,6 +876,14 @@ $("model-form").addEventListener("submit", async e => {
         $("model-error").focus();
     }
 });
+$("save-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (unavailableReason("confirm-save", { state, busy, yamlChanged, reviewedHash })) return;
+    if (await act("save", { reviewedHash })) closeSave();
+});
+$("close-save").addEventListener("click", closeSave);
+$("cancel-save").addEventListener("click", closeSave);
+$("save-dialog").addEventListener("cancel", e => { e.preventDefault(); if (!busy) closeSave(); });
 $("close-model").addEventListener("click", closeModel);
 $("cancel-model").addEventListener("click", closeModel);
 $("model-dialog").addEventListener("cancel", e => { e.preventDefault(); if (!busy) closeModel(); });
@@ -857,7 +925,9 @@ $("command-editor").addEventListener("cancel", e => { e.preventDefault(); if (!b
 $("cleanup-form").addEventListener("submit", async e => {
     e.preventDefault();
     if (busy) return;
-    if (await act("remove-fields", { keys: cleanupKeys })) closeCleanup();
+    const keys = [...$("cleanup-list").querySelectorAll("input:checked")].map(box => cleanupFields[Number(box.dataset.cleanupIndex)].keys);
+    if (!keys.length) return;
+    if (await act("remove-fields", { keys })) closeCleanup();
     else {
         $("cleanup-error").textContent = $("error").textContent;
         $("cleanup-error").hidden = false;
@@ -865,6 +935,12 @@ $("cleanup-form").addEventListener("submit", async e => {
     }
 });
 $("cancel-cleanup").addEventListener("click", closeCleanup);
+$("close-cleanup").addEventListener("click", closeCleanup);
+$("cleanup-list").addEventListener("change", syncCleanup);
+$("cleanup-all").addEventListener("change", e => {
+    $("cleanup-list").querySelectorAll("input[type=checkbox]").forEach(box => { box.checked = e.target.checked; });
+    syncCleanup();
+});
 $("cleanup-dialog").addEventListener("cancel", e => { e.preventDefault(); if (!busy) closeCleanup(); });
 $("close-language").addEventListener("click", closeLanguage);
 $("cancel-language").addEventListener("click", closeLanguage);
