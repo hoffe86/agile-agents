@@ -15,19 +15,49 @@
     <p class="muted"><code>.github/solution-profile.yaml</code> is the source of truth.</p>
     <div id="summary" class="summary" aria-live="polite">Loading profile...</div>
   </header>
+  <div class="toolbar-shell">
+    <div class="toolbar" role="region" aria-label="Profile toolbar">
+      <label class="search" for="search">
+        <span class="sr-only">Find a field</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+        <input id="search" type="search" placeholder="Find a field..." aria-controls="fields">
+      </label>
+      <details id="views" class="options">
+        <summary aria-label="Views" title="Views">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>
+        </summary>
+        <div id="view-actions" class="options-panel views-panel" role="group" aria-label="Views"></div>
+      </details>
+      <button id="commands" type="button" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 7 5 5-5 5M13 17h6"/></svg>
+        Commands
+      </button>
+      <details id="options" class="options">
+        <summary aria-label="More options" title="More options">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </summary>
+        <div class="options-panel">
+          <div id="secondary-actions"></div>
+          <details class="pin-settings">
+            <summary>Pin actions to toolbar</summary>
+            <p class="muted">Pins are kept for this workspace in this session. Save is always visible.</p>
+            <div id="pin-actions"></div>
+          </details>
+        </div>
+      </details>
+      <button id="save" data-action="save" type="button" class="primary" aria-haspopup="dialog" disabled>Save profile…</button>
+      <div id="pinned" class="pinned" role="group" aria-label="Pinned actions" hidden></div>
+    </div>
+    <p id="save-hint" class="muted">Save opens the checks and the exact diff for approval.</p>
+  </div>
   <main id="main">
     <p class="notice">Edits are kept as a session draft. Only <strong>Save profile</strong>
       writes the YAML file and runs the bundled <code>AGENTS.md</code> generator.
       Profile commands, installs and agent workflows never run here.</p>
     <div id="error" role="alert" hidden></div>
     <p id="message" role="status" aria-live="polite"></p>
-    <nav aria-label="Profile views">
-      <button type="button" data-view="form" aria-pressed="true">Fields</button>
-      <button type="button" data-view="yaml" aria-pressed="false">YAML</button>
-      <button type="button" data-view="changes" aria-pressed="false">Review changes</button>
-    </nav>
+    <h2 id="view-title" tabindex="-1">Fields</h2>
     <section id="form-view" aria-label="Profile fields">
-      <label class="search">Find a field<input id="search" type="search" placeholder="Name, path or section"></label>
       <div id="fields"></div>
     </section>
     <section id="yaml-view" aria-label="YAML editor" hidden>
@@ -35,33 +65,166 @@
       <p class="muted">Preserve comments and unfamiliar keys. Missing fields can be added here.
         Apply edits to the draft before reviewing or saving.</p>
       <textarea id="yaml" spellcheck="false" rows="28"></textarea>
-      <button id="apply-yaml" type="button">Apply YAML to draft</button>
+      <button id="apply-yaml" data-action="apply-yaml" type="button" disabled>Apply YAML to draft</button>
     </section>
     <section id="changes-view" aria-label="Change review" hidden>
       <h2>Changes from disk snapshot</h2>
       <p class="muted">Review all consequential changes, especially permissions, budgets and commands.</p>
       <pre id="diff" tabindex="0" aria-label="YAML diff"></pre>
-      <label class="review"><input id="reviewed" type="checkbox"> I reviewed this exact draft and approve saving it and regenerating AGENTS.md.</label>
-    </section>
-    <section aria-label="Validation" class="validation">
-      <h2>Configuration checks</h2>
-      <p class="muted">Checks required values, template types and key gate rules. This does not execute
-        commands, certify the full profile or verify startup.</p>
-      <ul id="issues"></ul>
+      <p class="muted">Approve the exact draft in the <strong>Save profile</strong> dialog.</p>
     </section>
     <details id="disk-panel">
       <summary>Disk and recovery</summary>
-      <div class="actions">
-        <button id="compare" type="button">Compare with disk</button>
-        <button id="reload-view" type="button">Reload view</button>
-        <button id="discard" type="button" class="danger">Discard draft and reload disk</button>
-      </div>
       <pre id="disk" tabindex="0" aria-label="Current disk YAML">Not read yet.</pre>
     </details>
   </main>
-  <footer>
-    <span id="save-hint" class="muted">Review the diff to enable Save.</span>
-    <button id="save" type="button" class="primary" disabled>Save profile</button>
-  </footer>
+  <dialog id="command-dialog" aria-labelledby="command-title">
+    <div class="dialog-heading">
+      <h2 id="command-title">Commands</h2>
+      <button id="close-commands" type="button" aria-label="Close commands">Close</button>
+    </div>
+    <label for="command-search">Find a canvas action</label>
+    <input id="command-search" type="search" placeholder="Search commands..." autocomplete="off">
+    <p class="muted">Canvas actions only. Profile commands are never executed.</p>
+    <div id="command-results" role="group" aria-label="Available commands"></div>
+    <p id="command-empty" role="status" hidden>No matching commands.</p>
+  </dialog>
+  <dialog id="model-dialog" aria-labelledby="model-title">
+    <form id="model-form">
+      <div class="dialog-heading">
+        <h2 id="model-title">Add approved model</h2>
+        <button id="close-model" type="button" aria-label="Close model dialog">Close</button>
+      </div>
+      <p class="muted" id="model-description">Choose a model available to this session or enter a custom model ID.
+        Availability is not policy approval. Adding an ID changes only the draft policy record,
+        never the runtime's selected model or settings.</p>
+      <p id="model-status" class="muted" role="status"></p>
+      <p id="model-catalog-error" class="field-error" role="alert" hidden></p>
+      <label for="model-choice">Available models</label>
+      <select id="model-choice" required aria-describedby="model-description model-status">
+        <option value="">Choose a model</option>
+        <option value="__custom__">Custom model ID...</option>
+      </select>
+      <div id="custom-model" hidden>
+        <label for="model-id">Custom model ID</label>
+        <input id="model-id" type="text" autocomplete="off" disabled>
+      </div>
+      <p id="model-error" class="field-error" role="alert" tabindex="-1" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancel-model" type="button">Cancel</button>
+        <button type="submit" class="primary">Add to draft</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="language-dialog" aria-labelledby="language-title">
+    <form id="language-form">
+      <div class="dialog-heading">
+        <h2 id="language-title">Add primary language</h2>
+        <button id="close-language" type="button" aria-label="Close language dialog">Close</button>
+      </div>
+      <p class="muted" id="language-description">Choose a recommendation or enter a custom language. The canvas formats the YAML entry for you.</p>
+      <label for="language-choice">Language</label>
+      <select id="language-choice" required aria-describedby="language-description">
+        <option value="">Choose a language</option>
+        <option value="csharp">C#</option>
+        <option value="cpp">C++</option>
+        <option value="c">C</option>
+        <option value="dart">Dart</option>
+        <option value="fsharp">F#</option>
+        <option value="go">Go</option>
+        <option value="java">Java</option>
+        <option value="javascript">JavaScript</option>
+        <option value="kotlin">Kotlin</option>
+        <option value="php">PHP</option>
+        <option value="powershell">PowerShell</option>
+        <option value="python">Python</option>
+        <option value="ruby">Ruby</option>
+        <option value="rust">Rust</option>
+        <option value="shell">Shell</option>
+        <option value="sql">SQL</option>
+        <option value="swift">Swift</option>
+        <option value="typescript">TypeScript</option>
+        <option value="__custom__">Custom language...</option>
+      </select>
+      <div id="custom-language" hidden>
+        <label for="language-name">Custom language name</label>
+        <input id="language-name" type="text" autocomplete="off" disabled>
+      </div>
+      <label for="language-version">Version <span class="muted">(optional)</span></label>
+      <input id="language-version" type="text" placeholder="For example: 3.12 or net9.0" autocomplete="off">
+      <p id="language-error" class="field-error" role="alert" tabindex="-1" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancel-language" type="button">Cancel</button>
+        <button type="submit" class="primary">Add to draft</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="command-editor" aria-labelledby="command-editor-title" aria-describedby="command-editor-description">
+    <form id="command-form">
+      <div class="dialog-heading">
+        <h2 id="command-editor-title">Edit command</h2>
+        <button id="close-command-editor" type="button" aria-label="Close command editor">Close</button>
+      </div>
+      <p class="muted" id="command-editor-description"><span id="command-editor-path" class="path"></span>Enter the executable and one argument per row. No shell evaluation: quotes, pipes and variables are passed literally.</p>
+      <label for="command-executable">Executable</label>
+      <input id="command-executable" type="text" required autocomplete="off" spellcheck="false" placeholder="For example: npm, dotnet or python">
+      <fieldset class="command-args">
+        <legend>Arguments</legend>
+        <ol id="command-args"></ol>
+        <button id="add-command-arg" type="button">Add argument</button>
+      </fieldset>
+      <p class="preview-label">Resulting argv</p>
+      <code id="command-preview" aria-live="polite"></code>
+      <p id="command-format" class="hint"></p>
+      <p id="command-error" class="field-error" role="alert" tabindex="-1" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancel-command-editor" type="button">Cancel</button>
+        <button type="submit" class="primary">Apply to draft</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="cleanup-dialog" aria-labelledby="cleanup-title" aria-describedby="cleanup-description">
+    <form id="cleanup-form">
+      <div class="dialog-heading">
+        <h2 id="cleanup-title">Clean up unused fields</h2>
+        <button id="close-cleanup" type="button">Close</button>
+      </div>
+      <p id="cleanup-description">These fields are in the profile YAML but not in the current template, so the agent plugin no longer reads them. Removing them also removes their inline comments from the session draft; the file changes only when you review and Save.</p>
+      <fieldset class="cleanup-fieldset">
+        <legend>Fields outside the template</legend>
+        <label class="cleanup-all"><input id="cleanup-all" type="checkbox"> Select all</label>
+        <ul id="cleanup-list" class="cleanup-list"></ul>
+      </fieldset>
+      <p id="cleanup-error" class="field-error" role="alert" tabindex="-1" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancel-cleanup" type="button">Cancel</button>
+        <button id="confirm-cleanup" type="submit" class="danger-button">Remove selected</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="save-dialog" aria-labelledby="save-title">
+    <form id="save-form">
+      <div class="dialog-heading">
+        <h2 id="save-title">Save profile</h2>
+        <button id="close-save" type="button" aria-label="Close save dialog">Close</button>
+      </div>
+      <section aria-labelledby="checks-title">
+        <h3 id="checks-title">Configuration checks</h3>
+        <p class="muted">Checks required values, template types and key gate rules. This does not execute
+          commands, certify the full profile or verify startup.</p>
+        <ul id="issues"></ul>
+      </section>
+      <section aria-labelledby="save-diff-title">
+        <h3 id="save-diff-title">Changes from disk snapshot</h3>
+        <pre id="save-diff" tabindex="0" aria-label="YAML diff to save"></pre>
+      </section>
+      <label class="review"><input id="reviewed" type="checkbox"> I reviewed this exact draft and approve saving it and regenerating AGENTS.md.</label>
+      <p id="confirm-hint" class="muted" role="status"></p>
+      <div class="dialog-actions">
+        <button id="cancel-save" type="button">Cancel</button>
+        <button id="confirm-save" data-action="confirm-save" data-label="Save profile" type="submit" class="primary" disabled>Save profile</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

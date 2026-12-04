@@ -20,7 +20,9 @@ async function openServer(ctx) {
         });
     }
     const store = await stores.get(root);
-    return { ...await startServer(store), store };
+    const listModels = typeof session.rpc.model?.list === "function"
+        ? () => session.rpc.model.list({ skipCache: true }) : undefined;
+    return { ...await startServer(store, { listModels }), store };
 }
 
 const session = await joinSession({

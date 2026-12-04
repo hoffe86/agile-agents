@@ -100,6 +100,9 @@ test("installed plugin opens and saves a fresh consumer without npm or writes to
     const address = new URL(panel.url);
     assert.equal((await fetch(`${address.origin}/app.js`)).status, 200);
     assert.equal((await fetch(`${address.origin}/style.css`)).status, 200);
+    const commandsAsset = await fetch(`${address.origin}/commands.mjs`);
+    assert.equal(commandsAsset.status, 200);
+    assert.match(commandsAsset.headers.get("content-type"), /javascript/);
     const draft = await request(panel.url, "draft", { version: state.version, text: valid });
     const saved = await request(panel.url, "save", { version: draft.version, reviewedHash: draft.hash });
     assert.equal(saved.generation.status, "updated");
@@ -142,4 +145,19 @@ test("concurrent opens of one panel share a listener and closing releases it", a
     assert.equal(first.url, second.url);
     await canvas.onClose({ instanceId: "shared" });
     await assert.rejects(fetch(first.url, { signal: AbortSignal.timeout(1_000) }));
+});
+
+test("the installed canvas lists models through its own session without changing profile policy", async t => {
+    const { consumer, session, open } = await fixture(t);
+    let received;
+    session.rpc.model = { list: async input => {
+        received = input;
+        return { list: [{ id: "host/model-a", name: "Host Model A" }] };
+    } };
+    const panel = await open("model-catalog", consumer);
+    const before = await request(panel.url, "state");
+    assert.deepEqual(await request(panel.url, "models"), { models: [{ id: "host/model-a", name: "Host Model A" }] });
+    assert.deepEqual(received, { skipCache: true });
+    assert.equal((await request(panel.url, "state")).hash, before.hash);
+    await assert.rejects(fs.stat(path.join(consumer, ".github")), { code: "ENOENT" });
 });

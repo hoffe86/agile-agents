@@ -4,19 +4,22 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import {
     PROFILE, MAX_BYTES, ProfileError, digest, describeFields, diffText,
-    editField, loadProfile, saveProfile, validateProfile,
+    addApprovedModel, addPrimaryLanguage, addTemplateField, editField, removeOutOfTemplate, setCommand, loadProfile, saveProfile, validateProfile,
 } from "./profile.mjs";
 import { regenerate } from "./regenerate.mjs";
+import { normalizePreferences } from "./commands.mjs";
 
 const assets = new Map([
     ["/", ["index.html", "text/html; charset=utf-8"]],
     ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
     ["/style.css", ["style.css", "text/css; charset=utf-8"]],
+    ["/commands.mjs", ["commands.mjs", "text/javascript; charset=utf-8"]],
 ]);
 
 export async function createStore(root, workspace) {
     if (!workspace) throw new ProfileError("workspace_missing", "Session artifact storage is unavailable; drafts cannot be kept safely.");
     const file = path.join(workspace, `solution-profile-draft-${digest(root).slice(0, 20)}.json`);
+    const preferencesFile = path.join(workspace, `solution-profile-ui-${digest(root).slice(0, 20)}.json`);
     const initial = await loadProfile(root);
     let state = { ...initial, version: 0 };
     try {
@@ -54,6 +57,35 @@ export async function createStore(root, workspace) {
     }
     return {
         snapshot: summarize,
+        async preferences() {
+            try {
+                return normalizePreferences(JSON.parse(await fs.readFile(preferencesFile, "utf8")));
+            } catch (error) {
+                if (error.code === "ENOENT") return { pinned: [] };
+                if (error instanceof SyntaxError || error instanceof TypeError)
+                    throw new ProfileError("preferences_invalid",
+                        `Invalid canvas preferences in ${preferencesFile}. Recover that file before changing pins.`);
+                throw error;
+            }
+        },
+        savePreferences(input) {
+            let preferences;
+            try { preferences = normalizePreferences(input); }
+            catch (error) { throw new ProfileError("preferences_invalid", error.message); }
+            const task = queue.then(async () => {
+                await fs.mkdir(workspace, { recursive: true, mode: 0o700 });
+                const temporary = `${preferencesFile}.tmp`;
+                try {
+                    await fs.writeFile(temporary, JSON.stringify(preferences), { mode: 0o600 });
+                    await fs.rename(temporary, preferencesFile);
+                } finally {
+                    await fs.rm(temporary, { force: true });
+                }
+                return preferences;
+            });
+            queue = task.then(() => undefined, () => undefined);
+            return task;
+        },
         async disk() {
             const disk = await loadProfile(root);
             return { text: disk.text, exists: disk.exists, revision: disk.revision, conflict: disk.revision !== state.revision };
@@ -64,6 +96,11 @@ export async function createStore(root, workspace) {
                     throw new ProfileError("draft_conflict", "Another panel updated this draft. Reload the view before editing.", 409);
                 let next = { ...state, version: state.version + 1 };
                 if (operation === "edit") next.text = editField(state.text, input.keys, input.value);
+                else if (operation === "add-language") next.text = addPrimaryLanguage(state.text, input.language);
+                else if (operation === "add-model") next.text = addApprovedModel(state.text, input.model);
+                else if (operation === "set-command") next.text = setCommand(state.text, input.keys, input.command);
+                else if (operation === "add-field") next.text = addTemplateField(state.text, state.template, input.keys);
+                else if (operation === "remove-fields") next.text = removeOutOfTemplate(state.text, state.template, input.keys);
                 else if (operation === "draft") {
                     if (typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_BYTES)
                         throw new ProfileError("invalid_draft", "Draft must be text no larger than 1 MiB.");
@@ -120,7 +157,7 @@ async function body(req) {
     catch { throw new ProfileError("invalid_json", "Expected JSON."); }
 }
 
-export async function startServer(store) {
+export async function startServer(store, { listModels } = {}) {
     const token = randomBytes(32).toString("hex");
     const cachedAssets = new Map(await Promise.all([...assets].map(async ([route, [file, type]]) =>
         [route, { data: await fs.readFile(new URL(file, import.meta.url)), type }])));
@@ -148,8 +185,33 @@ export async function startServer(store) {
             if (req.headers.authorization !== `Bearer ${token}`)
                 throw new ProfileError("unauthorized", "Reopen the canvas to obtain access.", 401);
             if (req.method === "GET" && url.pathname === "/api/state") json(200, store.snapshot());
+            else if (req.method === "GET" && url.pathname === "/api/models") {
+                if (!listModels)
+                    throw new ProfileError("model_discovery_unavailable",
+                        "This host does not expose a model catalog. You can still enter a custom model ID.", 503);
+                let catalog;
+                try { catalog = await listModels(); }
+                catch (error) {
+                    throw new ProfileError("model_discovery_failed",
+                        `Could not read the current session's models: ${error.message}. Reopen the dialog to retry, or enter a custom model ID.`, 502);
+                }
+                if (!Array.isArray(catalog?.list) || catalog.list.some(model =>
+                    !model || typeof model.id !== "string" || !model.id.trim() || /[\x00-\x1f\x7f]/.test(model.id)))
+                    throw new ProfileError("model_discovery_failed",
+                        "The host returned an unsupported model catalog. You can still enter a custom model ID.", 502);
+                const models = new Map(catalog.list.filter(model => model.policy?.state !== "disabled")
+                    .map(model => [model.id, { id: model.id,
+                        name: typeof model.name === "string" && model.name.trim() ? model.name : model.id }]));
+                json(200, { models: [...models.values()] });
+            }
+            else if (req.method === "GET" && url.pathname === "/api/preferences") json(200, await store.preferences());
+            else if (req.method === "POST" && url.pathname === "/api/preferences") {
+                if (req.headers["content-type"] !== "application/json")
+                    throw new ProfileError("invalid_content_type", "Expected application/json.", 415);
+                json(200, await store.savePreferences(await body(req)));
+            }
             else if (req.method === "GET" && url.pathname === "/api/disk") json(200, await store.disk());
-            else if (req.method === "POST" && /^\/api\/(edit|draft|reload|save)$/.test(url.pathname)) {
+            else if (req.method === "POST" && /^\/api\/(edit|add-language|add-model|set-command|add-field|remove-fields|draft|reload|save)$/.test(url.pathname)) {
                 if (req.headers["content-type"] !== "application/json")
                     throw new ProfileError("invalid_content_type", "Expected application/json.", 415);
                 json(200, await store.mutate(url.pathname.slice(5), await body(req)));
