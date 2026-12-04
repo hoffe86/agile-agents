@@ -4,7 +4,7 @@
 
 # ─── identity ─── REQUIRED: project_name, lifecycle_stage ─────────────────────
 identity:
-  project_name: "agile-agents"              # REQUIRED. Human-readable (e.g. "Example Service Platform").
+  project_name: "agile-agents"              # REQUIRED. Human-readable (e.g. "agile-agents").
   codename: ""                  # Optional internal/short name.
   customer: ""                  # Project / business unit / client. Empty for internal.
   business_unit: ""             # E.g. owning team or org unit (free-text).
