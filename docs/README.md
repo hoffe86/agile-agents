@@ -47,6 +47,49 @@ directory, never in the installed plugin. Templates and generators are read
 from the plugin. Run the session from the solution root. Missing profiles start
 as drafts; even `.github/` is created only on an explicit Save.
 
+The sticky top toolbar contains field search, a **Views** menu for Fields, YAML
+and Review changes, a searchable **Commands** picker, pinned action shortcuts, a
+hamburger menu for secondary options, and **Save profile**. Commands invokes
+only existing canvas actions, never shell commands or commands configured in the
+profile. The hamburger menu includes pin controls;
+pins are stored separately beside session drafts, scoped to the workspace and
+session, and survive reopening the canvas. They do not change profile YAML or
+generated guidance. Saving still requires validation and approval of the exact
+draft in **Review changes**.
+
+For primary languages, the **+** button at the end of the tag list opens a dialog with recommendations and
+a custom-name option. An optional version is stored as text. Confirming appends
+a correctly formatted language entry to the session draft without replacing
+existing entries or comments; the YAML editor remains available for advanced edits.
+Primary languages appear as one tag per language; hovering or focusing a tag
+shows all of that entry's details.
+
+Approved models also appear as tags. Their **+** button reads suggestions from the
+current Copilot session's model catalog, including configured providers, or
+accepts a custom model ID when discovery is unavailable or the model is absent.
+Already-approved IDs cannot be added twice. Availability is not approval:
+confirming appends one ID to the draft policy record only; it never switches
+models, changes runtime settings or enforces the profile's approval list.
+
+Command fields (quality-gate and smoke commands) are shown read-only in the form
+and edited through **Edit command and args…** (or **Set command and args…** when empty),
+a dialog with an executable, reorderable argument rows and a live preview.
+Applying keeps the field's form — a string stays a string unless an argument
+contains whitespace, and a list stays a list — and quotes arguments only when
+YAML requires it.
+
+Fields present in a profile but absent from the current template are grouped
+behind **Show fields outside the current template**. The agent plugin no longer
+reads them. They are never removed automatically; **Clean up…** lists them and,
+after confirmation, removes them with their inline comments from the session
+draft only.
+
+Every template field is available in the canvas. Fields the profile lacks are
+listed as *Not in profile*; **Add with template default** inserts the template's
+entry, including its comments, at the template position in the draft.
+Each field's guidance sits behind its help icon and appears on hover or keyboard
+focus (Escape dismisses it); search still matches that guidance.
+
 Consumers do not run npm or install dependencies. The committed `yaml.cjs`
 bundle includes the locked YAML parser and its `yaml.LICENSE`; the runtime
 supplies the Copilot SDK. The extension requires Node.js 22+. Saving and
@@ -85,8 +128,16 @@ After installing or updating core, ask the default agent to reload extensions an
 agent-facing action, `status`, is read-only. No Copilot SDK package installation
 is needed: the runtime supplies it.
 
-The **Fields** view puts the six required values and verification configuration
-first; advanced groups are collapsed. Origin labels distinguish existing,
+The **Fields** view shows one tab per section, starting with the six required
+values and verification configuration. Tabs show field counts and an error
+marker, support arrow/Home/End keys, and search narrows each tab to matches.
+Tabs that do not fit a narrow canvas move into a **More** menu that carries their
+counts and error markers and supports Up/Down/Home/End; the selected tab always stays visible.
+Below each tab's header, related settings are grouped into boxed subsections by
+their parent path (for example *test bar › lint*); a section's top-level settings
+form **General**. A central switch (`enabled`, or an e2e `framework` of `none`)
+leads its box; while it is off, its dependent settings are hidden unless they
+have validation errors. Origin labels distinguish existing,
 unknown, edited and unconfirmed template values. Read-only discovery suggests
 only root language manifests and a `docs/` directory; it never infers commands,
 compliance decisions or budgets. **YAML** supports missing/custom keys and manual

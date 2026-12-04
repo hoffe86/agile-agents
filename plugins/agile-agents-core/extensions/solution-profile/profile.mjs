@@ -69,9 +69,12 @@ function plain(node) {
     return node?.toJSON ? node.toJSON() : node;
 }
 
+export const isCommandKey = key => key === "testing.smoke.command" ||
+    new RegExp(`^quality_gates\\.test_bar\\.(${CHECKS.join("|")})\\.command$`).test(key);
 const empty = value => value == null || value === "" || (Array.isArray(value) && !value.length);
 const commandSet = value => typeof value === "string" ? !!value.trim()
     : Array.isArray(value) && value.length > 0 && value.every(v => typeof v === "string" && !!v.trim());
+const modelId = value => typeof value === "string" && !!value.trim() && !/[\x00-\x1f\x7f]/.test(value);
 
 export function validateProfile(text, template) {
     const errors = [];
@@ -94,6 +97,11 @@ export function validateProfile(text, template) {
         !(typeof v === "string" && v.trim()) &&
         !(v && typeof v === "object" && typeof v.name === "string" && v.name.trim()))))
         add("tech_stack.primary_languages", "Use a nonempty list of language names or { name, version } entries.");
+    const models = get("ai_copilot.approved_models");
+    if (Array.isArray(models)) {
+        if (!models.every(modelId)) add("ai_copilot.approved_models", "Use nonempty, single-line model IDs.");
+        if (new Set(models).size !== models.length) add("ai_copilot.approved_models", "Remove duplicate model IDs.");
+    }
     for (const [key, choices] of Object.entries(ENUMS)) {
         const value = get(key);
         if (!empty(value) && !choices.includes(value)) add(key, `Choose: ${choices.join(", ")}.`);
@@ -105,8 +113,7 @@ export function validateProfile(text, template) {
         const expected = plain(node);
         const value = plain(actual);
         const key = keys.join(".");
-        if (key.endsWith(".command") &&
-            (key.startsWith("quality_gates.test_bar.") || key === "testing.smoke.command")) {
+        if (isCommandKey(key)) {
             if (typeof value !== "string" && !(Array.isArray(value) && value.every(v => typeof v === "string")))
                 add(key, "Use a command string or an argv list of strings.");
         } else if (isSeq(node) && !Array.isArray(value)) add(key, "Must be a list.");
@@ -153,6 +160,18 @@ function fragment(text, node) {
     return text.slice(start, end).replaceAll(`\n${" ".repeat(indent)}`, "\n").replace(/\r?\n$/, "");
 }
 
+// Shortest prefix of `keys` absent from the template, or null when the path is known.
+// Children of an empty template mapping (e.g. `model_tiers: {}`) are user-defined entries.
+function outOfTemplateRoot(model, keys) {
+    for (let i = 1; i <= keys.length; i++) {
+        const prefix = keys.slice(0, i);
+        if (!model.hasIn(prefix)) return prefix;
+        const node = model.getIn(prefix, true);
+        if (isMap(node) && !node.items.length) return null;
+    }
+    return null;
+}
+
 export function describeFields(text, baseText, template, exists, suggestions = {}) {
     const doc = parseProfile(text);
     const base = parseProfile(baseText);
@@ -168,13 +187,24 @@ export function describeFields(text, baseText, template, exists, suggestions = {
         return {
             keys, key, kind, value: kind === "yaml" ? fragment(text, node) : value,
             origin, required: REQUIRED.includes(key), choices: ENUMS[key],
+            outOfTemplate: !!outOfTemplateRoot(model, keys),
             hint: hint?.comment?.trim() || node?.comment?.trim() || "",
             suggestion: suggestions[key],
+            ...((key === "tech_stack.primary_languages" && isSeq(node)) ||
+                (key === "ai_copilot.approved_models" && (isSeq(node) || value === null)) ? { items: value ?? [] } : {}),
+            ...(isCommandKey(key) ? { command: true, argv: Array.isArray(value) ? value
+                : typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean) : [] } : {}),
         };
     });
+    for (const { keys, node } of missingTemplateFields(text, template)) fields.push({
+        keys, key: keys.join("."), kind: "missing", value: plain(node), required: REQUIRED.includes(keys.join(".")),
+        origin: "Not in profile", outOfTemplate: false, templateDefault: plain(node),
+        hint: node?.comment?.replace(/\n\s*/g, "\n").trim() || "",
+        suggestion: suggestions[keys.join(".")] });
     for (const key of REQUIRED) if (!fields.some(f => f.key === key))
         fields.push({ key, keys: key.split("."), kind: "missing", value: "", required: true,
-            origin: "Unknown", hint: "Missing key: add it in the YAML editor.", suggestion: suggestions[key] });
+            origin: "Unknown", outOfTemplate: false,
+            hint: "Missing key: add it in the YAML editor.", suggestion: suggestions[key] });
     return fields;
 }
 
@@ -213,6 +243,224 @@ export function editField(text, keys, input) {
     if (isScalar(node) && plain(updated.getIn(keys, true)) !== input)
         throw new ProfileError("manual_edit", "This YAML value needs manual editing in the YAML view.");
     return next;
+}
+
+export function addPrimaryLanguage(text, input) {
+    if (!input || typeof input.name !== "string" || !input.name.trim() ||
+        (input.version !== undefined && typeof input.version !== "string") ||
+        /[\x00-\x1f\x7f]/.test(input.name + (input.version ?? "")))
+        throw new ProfileError("invalid_language", "Enter a language name and an optional version as single-line text.");
+    const language = { name: input.name.trim() };
+    if (input.version?.trim()) language.version = input.version.trim();
+    const keys = ["tech_stack", "primary_languages"];
+    const doc = parseProfile(text);
+    const node = doc.getIn(keys, true);
+    if (!node?.range || (!isSeq(node) && plain(node) !== null))
+        throw new ProfileError("invalid_language", "Use the YAML editor to make tech_stack.primary_languages a list first.");
+    const languages = plain(node) ?? [];
+    if (languages.some(item => {
+        const name = typeof item === "string" ? item : item?.name;
+        const version = typeof item === "object" ? item?.version : undefined;
+        return typeof name === "string" && name.trim().toLowerCase() === language.name.toLowerCase() &&
+            String(version ?? "").trim().toLowerCase() === (language.version ?? "").toLowerCase();
+    })) throw new ProfileError("duplicate_language", "This language and version are already in the list.");
+    const entry = `{ name: ${JSON.stringify(language.name)}${language.version ? `, version: ${JSON.stringify(language.version)}` : ""} }`;
+    return appendSequenceEntry(text, node, keys, language, entry);
+}
+
+export function addApprovedModel(text, input) {
+    if (!modelId(input))
+        throw new ProfileError("invalid_model", "Enter a nonempty model ID as single-line text.");
+    const model = input.trim();
+    const keys = ["ai_copilot", "approved_models"];
+    const node = parseProfile(text).getIn(keys, true);
+    if (!node?.range || (!isSeq(node) && plain(node) !== null) ||
+        (isSeq(node) && !plain(node).every(modelId)))
+        throw new ProfileError("invalid_model", "Use the YAML editor to make ai_copilot.approved_models a list of model IDs first.");
+    if ((plain(node) ?? []).some(id => id.trim() === model))
+        throw new ProfileError("duplicate_model", "This model ID is already approved in the profile.");
+    return appendSequenceEntry(text, node, keys, model, JSON.stringify(model));
+}
+
+function appendSequenceEntry(text, node, keys, value, entry) {
+    let position = node.range[1];
+    let start = position;
+    let insertion;
+    if (isSeq(node) && node.flow) {
+        position--;
+        start = position;
+        const last = node.items.at(-1);
+        const tail = text.slice(last?.range?.[1] ?? node.range[0] + 1, position);
+        const trailingComma = tail.replace(/#[^\r\n]*/g, "").includes(",");
+        insertion = `${node.items.length && !trailingComma ? ", " : " "}${entry}`;
+    } else if (isSeq(node)) {
+        const indent = node.range[0] - text.lastIndexOf("\n", node.range[0] - 1) - 1;
+        const newline = text.includes("\r\n") ? "\r\n" : "\n";
+        insertion = `${text[position - 1] === "\n" ? "" : newline}${" ".repeat(indent)}- ${entry}${newline}`;
+    } else {
+        start = node.range[0];
+        insertion = start === position ? ` [${entry}] ` : `[${entry}]`;
+    }
+    const next = text.slice(0, start) + insertion + text.slice(position);
+    if (JSON.stringify(plain(parseProfile(next).getIn(keys, true))) !== JSON.stringify([...(plain(node) ?? []), value]))
+        throw new ProfileError("manual_edit", `Edit ${keys.join(".")} in the YAML view to preserve its structure.`);
+    return next;
+}
+
+// Plain YAML only when it round-trips as the same string; otherwise JSON-quote.
+const yamlArg = arg => /^-*[A-Za-z0-9_./~][A-Za-z0-9_./~=+:@%-]*$/.test(arg) &&
+    parseDocument(arg).toJS() === arg ? arg : JSON.stringify(arg);
+
+// Write argv while keeping the field's form: lists stay lists, strings stay strings
+// unless an argument contains whitespace and therefore needs a list.
+export function setCommand(text, keys, input) {
+    if (!Array.isArray(keys) || keys.some(k => typeof k !== "string") || !isCommandKey(keys.join(".")))
+        throw new ProfileError("invalid_field", "Only verification command fields can use the command editor.");
+    const args = input?.args ?? [];
+    if (typeof input?.executable !== "string" || !input.executable.trim() || /\s/.test(input.executable.trim()) ||
+        !Array.isArray(args) || args.some(a => typeof a !== "string" || !a.length) ||
+        /[\x00-\x1f\x7f]/.test([input.executable, ...args].join("")))
+        throw new ProfileError("invalid_command", "Enter one executable without spaces and nonempty single-line arguments.");
+    const argv = [input.executable.trim(), ...args];
+    const doc = parseProfile(text);
+    const node = doc.getIn(keys, true);
+    if (!node?.range) throw new ProfileError("invalid_field", "Add this field to the profile before editing its command.");
+    const value = plain(node);
+    const asList = isSeq(node) || argv.some(a => /\s/.test(a));
+    let next;
+    if (isSeq(node) && !node.flow) {
+        next = editField(text, keys, argv.map(a => `- ${yamlArg(a)}`).join("\n"));
+    } else if (!asList && (typeof value === "string" || value === null)) {
+        next = editField(text, keys, argv.join(" "));
+    } else {
+        if (!isSeq(node) && (!isScalar(node) || (value !== null && typeof value !== "string") ||
+            /^[|>]/.test(text.slice(node.range[0], node.range[0] + 1))))
+            throw new ProfileError("manual_edit", "Edit this command in the YAML view.");
+        let replacement = `[${argv.map(yamlArg).join(", ")}]`;
+        if (node.range[0] === node.range[1]) replacement = ` ${replacement} `;
+        next = text.slice(0, node.range[0]) + replacement + text.slice(node.range[1]);
+    }
+    const written = plain(parseProfile(next).getIn(keys, true));
+    if (JSON.stringify(written) !== JSON.stringify(asList ? argv : argv.join(" ")))
+        throw new ProfileError("manual_edit", "This command needs manual editing in the YAML view.");
+    return next;
+}
+
+const lineStart = (text, index) => text.lastIndexOf("\n", index - 1) + 1;
+const indentAt = (text, index) => index - lineStart(text, index);
+
+// End of a block-map pair, including its trailing continuation comment lines.
+function pairEnd(text, pair) {
+    const indent = indentAt(text, pair.key.range[0]);
+    const valueEnd = pair.value?.range?.[1] ?? pair.key.range[1];
+    const newline = text.indexOf("\n", valueEnd - 1);
+    let end = text[valueEnd - 1] === "\n" ? valueEnd : newline < 0 ? text.length : newline + 1;
+    for (;;) {
+        const next = text.indexOf("\n", end);
+        const line = text.slice(end, next < 0 ? text.length : next);
+        const match = /^( *)#/.exec(line);
+        if (!match || match[1].length <= indent || end >= text.length) return end;
+        end = next < 0 ? text.length : next + 1;
+    }
+}
+
+function blockPair(text, parent, name, label) {
+    const pair = parent?.items?.find(p => p.key?.value === name);
+    if (!isMap(parent) || parent.flow || !pair?.key?.range)
+        throw new ProfileError("manual_edit", `Edit ${label} in the YAML view; it is not in a block mapping.`);
+    if (text.slice(lineStart(text, pair.key.range[0]), pair.key.range[0]).trim())
+        throw new ProfileError("manual_edit", `Edit ${label} in the YAML view; it shares a line with other content.`);
+    return pair;
+}
+
+const mapAt = (doc, keys) => keys.length ? doc.getIn(keys, true) : doc.contents;
+
+// Remove whole block-map entries by source range so all other bytes stay intact.
+export function removeOutOfTemplate(text, template, requested) {
+    if (!Array.isArray(requested) || !requested.length ||
+        requested.some(k => !Array.isArray(k) || !k.length || k.some(p => typeof p !== "string")))
+        throw new ProfileError("invalid_field", "Select at least one field to remove.");
+    const doc = parseProfile(text);
+    const model = parseProfile(template);
+    const roots = new Map();
+    for (const keys of requested) {
+        const root = outOfTemplateRoot(model, keys);
+        if (!root || !doc.hasIn(keys))
+            throw new ProfileError("invalid_field", `${keys.join(".")} is not a field outside the current template.`);
+        roots.set(root.join("\u0000"), root);
+    }
+    const expected = parseProfile(text);
+    const ranges = [];
+    for (const root of roots.values()) {
+        expected.deleteIn(root);
+        const parent = mapAt(doc, root.slice(0, -1));
+        const label = root.join(".");
+        const pair = blockPair(text, parent, root.at(-1), label);
+        if (parent.items.every(p => roots.has([...root.slice(0, -1), p.key.value].join("\u0000"))))
+            throw new ProfileError("manual_edit", `Removing ${label} would empty its parent mapping; edit it in the YAML view.`);
+        ranges.push([lineStart(text, pair.key.range[0]), pairEnd(text, pair)]);
+    }
+    let next = text;
+    for (const [start, end] of ranges.sort((a, b) => b[0] - a[0])) next = next.slice(0, start) + next.slice(end);
+    if (JSON.stringify(parseProfile(next).toJSON()) !== JSON.stringify(expected.toJSON()))
+        throw new ProfileError("manual_edit", "These fields need manual removal in the YAML view.");
+    return next;
+}
+
+const canonical = value => JSON.stringify(value, (_, v) =>
+    v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
+
+// Shortest prefix of a template path that the profile lacks, or null when present.
+function missingRoot(doc, keys) {
+    for (let i = 1; i <= keys.length; i++) if (!doc.hasIn(keys.slice(0, i))) return keys.slice(0, i);
+    return null;
+}
+
+export function missingTemplateFields(text, template) {
+    const doc = parseProfile(text);
+    return leaves(parseProfile(template).contents).filter(({ keys }) => keys.length && missingRoot(doc, keys));
+}
+
+// Insert the template's default (with its comments) in template order; nothing else moves.
+export function addTemplateField(text, template, keys) {
+    if (!Array.isArray(keys) || !keys.length || keys.some(k => typeof k !== "string"))
+        throw new ProfileError("invalid_field", "Invalid field path.");
+    const doc = parseProfile(text);
+    const model = parseProfile(template);
+    const label = keys.join(".");
+    if (!model.hasIn(keys)) throw new ProfileError("invalid_field", `${label} is not in the current template.`);
+    const root = missingRoot(doc, keys);
+    if (!root) throw new ProfileError("invalid_field", `${label} is already in the profile.`);
+    const parentKeys = root.slice(0, -1);
+    const parent = mapAt(doc, parentKeys);
+    if (!isMap(parent) || parent.flow)
+        throw new ProfileError("manual_edit", `Add ${label} in the YAML view; its parent is not a block mapping.`);
+    const source = blockPair(template, mapAt(model, parentKeys), root.at(-1), root.join("."));
+    const from = lineStart(template, source.key.range[0]);
+    const block = template.slice(from, pairEnd(template, source)).replace(/\r\n/g, "\n").replace(/\n?$/, "\n");
+    const shift = (parent.items.length ? indentAt(text, parent.items[0].key.range[0]) : 0) -
+        indentAt(template, source.key.range[0]);
+    const lines = block.slice(0, -1).split("\n").map(line =>
+        !line.trim() ? line : shift >= 0 ? " ".repeat(shift) + line : line.replace(new RegExp(`^ {0,${-shift}}`), ""));
+    // Insert before the next template sibling that exists, else after the last pair.
+    const order = mapAt(model, parentKeys).items.map(p => p.key.value);
+    const following = order.slice(order.indexOf(root.at(-1)) + 1);
+    const next = parent.items.find(p => following.includes(p.key?.value));
+    let at;
+    if (next) at = lineStart(text, blockPair(text, parent, next.key.value, label).key.range[0]);
+    else if (parent.items.length) at = pairEnd(text, parent.items.at(-1));
+    else at = text.length;
+    const eol = text.includes("\r\n") ? "\r\n" : "\n";
+    let insert = lines.join(eol) + eol;
+    if (at > 0 && text[at - 1] !== "\n") insert = eol + insert;
+    const result = text.slice(0, at) + insert + text.slice(at);
+    const expected = parseProfile(text).toJSON();
+    let target = expected;
+    for (const key of parentKeys) target = target[key];
+    target[root.at(-1)] = model.getIn(root, true).toJSON();
+    if (canonical(parseProfile(result).toJSON()) !== canonical(expected))
+        throw new ProfileError("manual_edit", `Add ${label} in the YAML view.`);
+    return result;
 }
 
 export function diffText(before, after) {

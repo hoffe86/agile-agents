@@ -4,10 +4,11 @@ import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
-    PROFILE, TEMPLATE, describeFields, digest, editField, loadProfile, parseProfile,
-    saveProfile, validateProfile,
+    PROFILE, TEMPLATE, addApprovedModel, addPrimaryLanguage, addTemplateField, describeFields, digest, editField, loadProfile, parseProfile,
+    removeOutOfTemplate, saveProfile, setCommand, validateProfile,
 } from "../profile.mjs";
 import { createStore, startServer } from "../server.mjs";
+import { commands, normalizePreferences, unavailableReason } from "../commands.mjs";
 
 const template = await fs.readFile(TEMPLATE, "utf8");
 const valid = `# owned comment
@@ -45,6 +46,23 @@ test("sequence editing round trips unchanged fragments and preserves nested comm
     assert.equal(editField(valid, field.keys, field.value), valid);
     const result = editField(valid, field.keys, field.value.replace("python", "typescript"));
     assert.equal(result, valid.replace("name: python", "name: typescript"));
+});
+
+test("primary languages expose parsed items for tag rendering; other sequences do not", () => {
+    const fields = describeFields(valid.replace("custom:", "tags: [a]\ncustom:"), valid, template, true);
+    assert.deepEqual(fields.find(f => f.key === "tech_stack.primary_languages").items, [{ name: "python" }]);
+    assert.equal(fields.find(f => f.key === "tags").items, undefined);
+    const scalar = describeFields(valid.replace(/primary_languages:\n.*\n/, "primary_languages: null\n"), valid, template, true);
+    assert.equal(scalar.find(f => f.key === "tech_stack.primary_languages").items, undefined);
+});
+
+test("approved models expose their IDs for tags, including an empty nullable list", () => {
+    const text = `${valid}ai_copilot:\n  approved_models: ["model-a", "provider/model-b"]\n`;
+    const field = describeFields(text, text, template, true).find(f => f.key === "ai_copilot.approved_models");
+    assert.deepEqual(field.items, ["model-a", "provider/model-b"]);
+    const nullable = text.replace('["model-a", "provider/model-b"]', "null");
+    assert.deepEqual(describeFields(nullable, nullable, template, true)
+        .find(f => f.key === "ai_copilot.approved_models").items, []);
 });
 
 test("CRLF scalar edits do not reflow untouched lines", () => {
@@ -111,6 +129,13 @@ test("missing profile starts from the template without writing or inventing conf
     const fields = describeFields(state.text, state.text, template, false);
     assert.equal(fields.find(f => f.key === "identity.project_name").origin, "Unknown");
     assert.equal(fields.find(f => f.key === "identity.default_branch").origin, "Template default");
+});
+
+test("fields outside the current template are identified without dropping them", () => {
+    const fields = describeFields(valid, valid, template, true);
+    assert.equal(fields.find(f => f.key === "identity.project_name").outOfTemplate, false);
+    assert.equal(fields.find(f => f.key === "custom.future_key").outOfTemplate, true);
+    assert.equal(parseProfile(valid).getIn(["custom", "future_key"]), 42);
 });
 
 test("session drafts survive provider reload, share a document identity and never write profile implicitly", async t => {
@@ -262,4 +287,430 @@ test("HTTP save failure reports the saved profile state without overwriting link
     assert.match(result.message, /Profile saved/);
     assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), draft.text);
     assert.equal(await fs.readFile(path.join(root, "TEAM.md"), "utf8"), owned);
+});
+
+test("pins survive reopen and discard without changing draft identity or profile files", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const before = store.snapshot();
+    assert.deepEqual(await store.preferences(), { pinned: [] });
+    assert.deepEqual(await store.savePreferences({ pinned: ["changes", "yaml", "changes"] }),
+        { pinned: ["changes", "yaml"] });
+    assert.deepEqual(store.snapshot(), before);
+    await assert.rejects(fs.stat(path.join(root, "AGENTS.md")), { code: "ENOENT" });
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+    const reopened = await createStore(root, workspace);
+    await reopened.mutate("reload", { version: 0 });
+    assert.deepEqual(await reopened.preferences(), { pinned: ["changes", "yaml"] });
+    const otherRoot = path.join(root, "other");
+    await fs.mkdir(otherRoot);
+    assert.deepEqual(await (await createStore(otherRoot, workspace)).preferences(), { pinned: [] });
+});
+
+test("pin writes serialize and report persistence errors without losing saved preferences", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    await Promise.all([
+        store.savePreferences({ pinned: ["yaml"] }),
+        store.savePreferences({ pinned: ["changes"] }),
+    ]);
+    const temporary = path.join(workspace, `solution-profile-ui-${digest(root).slice(0, 20)}.json.tmp`);
+    await fs.mkdir(temporary);
+    await assert.rejects(store.savePreferences({ pinned: ["compare"] }));
+    await fs.rmdir(temporary);
+    assert.deepEqual(await store.preferences(), { pinned: ["changes"] });
+    await store.savePreferences({ pinned: [] });
+    assert.deepEqual(await store.preferences(), { pinned: [] });
+});
+
+test("invalid saved pins surface an error rather than silently resetting preferences", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    await store.savePreferences({ pinned: ["yaml"] });
+    const file = path.join(workspace, `solution-profile-ui-${digest(root).slice(0, 20)}.json`);
+    await fs.writeFile(file, '{"pinned": ["arbitrary-command"]}');
+    await assert.rejects(store.preferences(), { code: "preferences_invalid" });
+    await fs.writeFile(file, "{");
+    await assert.rejects(store.preferences(), { code: "preferences_invalid" });
+});
+
+test("preference API keeps capability, origin, content type and action allowlist protections", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const server = await startServer(store);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const endpoint = `${url.origin}/api/preferences`;
+    const headers = { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" };
+    assert.equal((await fetch(endpoint)).status, 401);
+    assert.equal((await fetch(endpoint, { method: "POST", body: "{}" })).status, 401);
+    assert.equal((await fetch(endpoint, {
+        method: "POST", headers: { ...headers, Origin: "https://example.com" }, body: "{}",
+    })).status, 403);
+    assert.equal((await fetch(endpoint, {
+        method: "POST", headers: { ...headers, "Content-Type": "text/plain" }, body: "{}",
+    })).status, 415);
+    assert.equal((await fetch(endpoint, {
+        method: "POST", headers, body: JSON.stringify({ pinned: ["touch NEVER_EXECUTE"] }),
+    })).status, 400);
+    const response = await fetch(endpoint, {
+        method: "POST", headers, body: JSON.stringify({ pinned: ["yaml", "yaml"] }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { pinned: ["yaml"] });
+    assert.deepEqual(await (await fetch(endpoint, { headers })).json(), { pinned: ["yaml"] });
+    await assert.rejects(fs.stat(path.join(root, "NEVER_EXECUTE")), { code: "ENOENT" });
+    assert.equal(store.snapshot().version, 0);
+});
+
+test("pin validation rejects unknown shapes and keeps Save permanently separate", () => {
+    assert.throws(() => normalizePreferences(null), TypeError);
+    assert.throws(() => normalizePreferences({ pinned: "yaml" }), TypeError);
+    assert.throws(() => normalizePreferences({ pinned: [null] }), TypeError);
+    assert.throws(() => normalizePreferences({ pinned: ["save"] }), TypeError);
+    assert.throws(() => normalizePreferences({ pinned: ["yaml"], token: "not-a-preference" }), TypeError);
+});
+
+test("all command entry points use the same busy and exact-draft Save restrictions", () => {
+    const state = { errors: [], dirty: true, hash: "current" };
+    const context = { state, busy: false, yamlChanged: false, reviewedHash: null };
+    assert.match(unavailableReason("save", context), /exact diff/);
+    assert.equal(unavailableReason("save", { ...context, reviewedHash: "current" }), "");
+    assert.match(unavailableReason("save", { ...context, reviewedHash: "old" }), /exact diff/);
+    assert.match(unavailableReason("save", { ...context, reviewedHash: "current", yamlChanged: true }), /Apply/);
+    assert.match(unavailableReason("save", { ...context, state: { ...state, errors: [{}] } }), /errors/);
+    assert.match(unavailableReason("apply-yaml", context), /no unapplied/);
+    assert.equal(unavailableReason("apply-yaml", { ...context, yamlChanged: true }), "");
+    assert.ok(commands.every(command => unavailableReason(command.id, { ...context, busy: true })));
+    assert.ok(commands.every(command => unavailableReason(command.id, { ...context, state: undefined })));
+    assert.match(unavailableReason("save", { ...context, state: { ...state, dirty: false } }), /matches/);
+    assert.equal(unavailableReason("save", { ...context, reviewedHash: "current",
+        state: { ...state, dirty: false, generation: { status: "failed" } } }), "");
+});
+
+test("adding a language preserves existing entries, comments and all unrelated bytes", () => {
+    const result = addPrimaryLanguage(valid, { name: " typescript ", version: " 5.6 " });
+    const original = "    - { name: python } # language note\n";
+    assert.equal(result, valid.replace(original, `${original}    - { name: "typescript", version: "5.6" }\n`));
+    assert.deepEqual(parseProfile(result).getIn(["tech_stack", "primary_languages"]).toJSON(),
+        [{ name: "python" }, { name: "typescript", version: "5.6" }]);
+});
+
+for (const [title, source] of [
+    ["flow sequence", "[python, { name: go, version: '1.23' }] # retained"],
+    ["flow sequence with trailing comma", "[python, # retained\n    ]"],
+    ["empty sequence", "[] # retained"],
+    ["implicit null", "# retained"],
+    ["explicit null", "null # retained"],
+]) test(`adding a custom language handles ${title} without interpreting user text as YAML`, () => {
+    const text = `tech_stack:\n  primary_languages: ${source}\ncustom: { future_key: 42 }\n`;
+    const result = addPrimaryLanguage(text, { name: "custom: [language]", version: "off" });
+    const languages = parseProfile(result).getIn(["tech_stack", "primary_languages"]).toJSON();
+    assert.deepEqual(languages.at(-1), { name: "custom: [language]", version: "off" });
+    assert.ok(result.includes("# retained"));
+    assert.ok(result.endsWith("custom: { future_key: 42 }\n"));
+});
+
+test("adding a language preserves CRLF and supports a list without a final newline", () => {
+    const crlf = "tech_stack:\r\n  primary_languages:\r\n    - python # keep\r\n";
+    assert.equal(addPrimaryLanguage(crlf, { name: "go", version: "" }),
+        `${crlf}    - { name: "go" }\r\n`);
+    const noNewline = "tech_stack:\n  primary_languages:\n    - python";
+    assert.equal(addPrimaryLanguage(noNewline, { name: "go" }),
+        `${noNewline}\n    - { name: "go" }\n`);
+});
+
+test("the language dialog rejects blank, multiline, nontext and duplicate entries", () => {
+    assert.throws(() => addPrimaryLanguage(valid, { name: " " }), { code: "invalid_language" });
+    assert.throws(() => addPrimaryLanguage(valid, { name: "go\ninjected: true" }), { code: "invalid_language" });
+    assert.throws(() => addPrimaryLanguage(valid, { name: "go", version: 1.23 }), { code: "invalid_language" });
+    assert.throws(() => addPrimaryLanguage(valid, { name: "go", version: "1\n2" }), { code: "invalid_language" });
+    assert.throws(() => addPrimaryLanguage(valid, { name: " PYTHON " }), { code: "duplicate_language" });
+    assert.throws(() => addPrimaryLanguage("tech_stack: { primary_languages: python }", { name: "go" }),
+        { code: "invalid_language" });
+    const versioned = addPrimaryLanguage(valid, { name: "python", version: "3.12" });
+    assert.throws(() => addPrimaryLanguage(versioned, { name: "Python", version: "3.12" }), { code: "duplicate_language" });
+});
+
+test("adding a language mutates only the draft and keeps stale version and exact-review protections", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const before = store.snapshot();
+    const draft = await store.mutate("add-language", { version: before.version, language: { name: "go", version: "1.23" } });
+    assert.equal(draft.version, before.version + 1);
+    assert.notEqual(draft.hash, before.hash);
+    assert.equal(draft.dirty, true);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+    await assert.rejects(fs.stat(path.join(root, "AGENTS.md")), { code: "ENOENT" });
+    await assert.rejects(store.mutate("add-language", { version: before.version, language: { name: "rust" } }),
+        { code: "draft_conflict" });
+    await assert.rejects(store.mutate("save", { version: draft.version, reviewedHash: before.hash }),
+        { code: "preview_changed" });
+    await assert.rejects(store.mutate("add-language", { version: draft.version, language: { name: "go", version: "1.23" } }),
+        { code: "duplicate_language" });
+    assert.equal(store.snapshot().version, draft.version);
+    assert.equal((await createStore(root, workspace)).snapshot().text, draft.text);
+});
+
+test("the add-language API validates input and shares existing authentication and origin checks", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const server = await startServer(store);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const endpoint = `${url.origin}/api/add-language`;
+    const headers = { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" };
+    const body = JSON.stringify({ version: 0, language: { name: "csharp", version: "net9.0" } });
+    assert.equal((await fetch(endpoint, { method: "POST", body })).status, 401);
+    assert.equal((await fetch(endpoint, {
+        method: "POST", headers: { ...headers, Origin: "https://example.com" }, body,
+    })).status, 403);
+    assert.equal((await fetch(endpoint, {
+        method: "POST", headers, body: JSON.stringify({ version: 0, language: { name: "" } }),
+    })).status, 400);
+    const response = await fetch(endpoint, { method: "POST", headers, body });
+    assert.equal(response.status, 200);
+    assert.deepEqual(parseProfile((await response.json()).text).getIn(["tech_stack", "primary_languages"]).toJSON().at(-1),
+        { name: "csharp", version: "net9.0" });
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+});
+
+test("adding an approved model preserves existing IDs, comments, line endings and unrelated bytes", () => {
+    const text = `${valid}ai_copilot:\n  approved_models: # policy\n    - "model-a" # retain\n  active_agents: []\n`;
+    const expected = text.replace('    - "model-a" # retain\n', '    - "model-a" # retain\n    - "provider/model-b"\n');
+    assert.equal(addApprovedModel(text, " provider/model-b "), expected);
+    assert.equal(addApprovedModel(text.replaceAll("\n", "\r\n"), "provider/model-b"), expected.replaceAll("\n", "\r\n"));
+    const noNewline = 'ai_copilot:\n  approved_models:\n    - "model-a"';
+    assert.equal(addApprovedModel(noNewline, "model-b"), `${noNewline}\n    - "model-b"\n`);
+});
+
+for (const [title, source] of [
+    ["flow sequence", '["model-a"] # retain'],
+    ["flow sequence with trailing comma", '["model-a", # retain\n  ]'],
+    ["empty sequence", "[] # retain"],
+    ["implicit null", "# retain"],
+    ["explicit null", "null # retain"],
+]) test(`adding a custom model handles ${title} without interpreting its ID as YAML`, () => {
+    const text = `ai_copilot:\n  approved_models: ${source}\ncustom: { key: true }\n`;
+    const result = addApprovedModel(text, "custom: [model]");
+    assert.equal(parseProfile(result).getIn(["ai_copilot", "approved_models"]).toJSON().at(-1), "custom: [model]");
+    assert.ok(result.includes("# retain"));
+    assert.ok(result.endsWith("custom: { key: true }\n"));
+});
+
+test("approved-model input rejects blank, multiline, nontext, duplicates and malformed lists", () => {
+    const text = `${valid}ai_copilot: { approved_models: ["model-a"] }\n`;
+    assert.throws(() => addApprovedModel(text, " "), { code: "invalid_model" });
+    assert.throws(() => addApprovedModel(text, "model\ninjected: true"), { code: "invalid_model" });
+    assert.throws(() => addApprovedModel(text, 42), { code: "invalid_model" });
+    assert.throws(() => addApprovedModel(text, " model-a "), { code: "duplicate_model" });
+    assert.throws(() => addApprovedModel(valid, "model-b"), { code: "invalid_model" });
+    assert.throws(() => addApprovedModel(text.replace('["model-a"]', "[42]"), "model-b"), { code: "invalid_model" });
+    assert.throws(() => addApprovedModel(text.replace('["model-a"]', "model-a"), "model-b"), { code: "invalid_model" });
+    assert.deepEqual(validateProfile(text.replace('["model-a"]', '["model-a", "model-a", 42]'), template).errors
+        .filter(error => error.path === "ai_copilot.approved_models").map(error => error.message),
+    ["Use nonempty, single-line model IDs.", "Remove duplicate model IDs."]);
+});
+
+test("adding an approved model persists only the draft and keeps version and exact-review protections", async t => {
+    const text = `${valid}ai_copilot: { approved_models: ["model-a"] }\n`;
+    const { root, workspace } = await fixture(t, text);
+    const store = await createStore(root, workspace);
+    const before = store.snapshot();
+    const draft = await store.mutate("add-model", { version: before.version, model: "provider/model-b" });
+    assert.deepEqual(draft.fields.find(field => field.key === "ai_copilot.approved_models").items, ["model-a", "provider/model-b"]);
+    assert.equal(draft.dirty, true);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), text);
+    await assert.rejects(fs.stat(path.join(root, "AGENTS.md")), { code: "ENOENT" });
+    await assert.rejects(store.mutate("add-model", { version: before.version, model: "model-c" }), { code: "draft_conflict" });
+    await assert.rejects(store.mutate("add-model", { version: draft.version, model: "model-a" }), { code: "duplicate_model" });
+    await assert.rejects(store.mutate("save", { version: draft.version, reviewedHash: before.hash }), { code: "preview_changed" });
+    assert.equal(store.snapshot().version, draft.version);
+    assert.equal((await createStore(root, workspace)).snapshot().text, draft.text);
+});
+
+test("the approved-model API enforces authentication, origin, content type and model validation", async t => {
+    const text = `${valid}ai_copilot: { approved_models: [] }\n`;
+    const { root, workspace } = await fixture(t, text);
+    const store = await createStore(root, workspace);
+    const server = await startServer(store);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const endpoint = `${url.origin}/api/add-model`;
+    const headers = { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" };
+    const body = JSON.stringify({ version: 0, model: "provider/model-b" });
+    assert.equal((await fetch(endpoint, { method: "POST", body })).status, 401);
+    assert.equal((await fetch(endpoint, { method: "POST", headers: { ...headers, Origin: "https://example.com" }, body })).status, 403);
+    assert.equal((await fetch(endpoint, { method: "POST", headers: { ...headers, "Content-Type": "text/plain" }, body })).status, 415);
+    assert.equal((await fetch(endpoint, { method: "POST", headers, body: JSON.stringify({ version: 0, model: "" }) })).status, 400);
+    const response = await fetch(endpoint, { method: "POST", headers, body });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).fields.find(field => field.key === "ai_copilot.approved_models").items, ["provider/model-b"]);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), text);
+});
+
+test("model discovery is authenticated, read-only and exposes only selectable model IDs and names", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    let calls = 0;
+    const server = await startServer(store, { listModels: async () => {
+        calls++;
+        return { list: [
+            { id: "model-a", name: "Model A", billing: { multiplier: 1 } },
+            { id: "provider/model-b", name: "Provider Model B" },
+            { id: "model-a", name: "Model A" },
+            { id: "disabled-model", name: "Disabled", policy: { state: "disabled" } },
+        ], quotaSnapshots: { premium: {} } };
+    } });
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const headers = { authorization: `Bearer ${url.hash.slice(1)}` };
+    const endpoint = `${url.origin}/api/models`;
+    const before = store.snapshot();
+    assert.equal((await fetch(endpoint)).status, 401);
+    assert.equal((await fetch(endpoint, { headers: { ...headers, Origin: "https://example.com" } })).status, 403);
+    assert.equal(calls, 0);
+    const response = await fetch(endpoint, { headers });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { models: [
+        { id: "model-a", name: "Model A" }, { id: "provider/model-b", name: "Provider Model B" },
+    ] });
+    assert.equal(calls, 1);
+    assert.equal(store.snapshot().version, before.version);
+    assert.equal(store.snapshot().hash, before.hash);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+    await assert.rejects(fs.stat(path.join(root, "AGENTS.md")), { code: "ENOENT" });
+});
+
+for (const [title, listModels, status, code] of [
+    ["unsupported host", undefined, 503, "model_discovery_unavailable"],
+    ["host failure", async () => { throw new Error("Catalog request failed"); }, 502, "model_discovery_failed"],
+    ["malformed catalog", async () => ({ models: [] }), 502, "model_discovery_failed"],
+    ["invalid model entry", async () => ({ list: [{ name: "No ID" }] }), 502, "model_discovery_failed"],
+]) test(`model discovery reports ${title} explicitly without blocking custom input`, async t => {
+    const { root, workspace } = await fixture(t);
+    const server = await startServer(await createStore(root, workspace), { listModels });
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const response = await fetch(`${url.origin}/api/models`, { headers: { authorization: `Bearer ${url.hash.slice(1)}` } });
+    assert.equal(response.status, status);
+    const result = await response.json();
+    assert.equal(result.error, code);
+    assert.match(result.message, /custom model ID/);
+});
+
+const gates = `quality_gates:
+  test_bar:
+    lint: "npm run lint"   # keep
+    coverage_threshold_percent: 0   # retired
+                                    # continuation
+    unit_test: "npm test"
+`;
+
+test("cleanup removes only out-of-template fields with their comments and keeps every other byte", () => {
+    const keys = [["quality_gates", "test_bar", "coverage_threshold_percent"]];
+    const expected = `quality_gates:
+  test_bar:
+    lint: "npm run lint"   # keep
+    unit_test: "npm test"
+`;
+    assert.equal(removeOutOfTemplate(gates, template, keys), expected);
+    assert.equal(removeOutOfTemplate(gates.replace(/\n/g, "\r\n"), template, keys), expected.replace(/\n/g, "\r\n"));
+    assert.equal(removeOutOfTemplate(valid, template, [["custom", "future_key"]]), valid.replace("custom: { future_key: 42 }\n", ""));
+});
+
+test("cleanup refuses template fields, model tier entries, emptied parents and flow mappings", () => {
+    assert.throws(() => removeOutOfTemplate(gates, template, [["quality_gates", "test_bar", "lint"]]), { code: "invalid_field" });
+    assert.throws(() => removeOutOfTemplate(gates, template, []), { code: "invalid_field" });
+    const tiers = "cost_envelope:\n  model_tiers:\n    heavy: x\n";
+    assert.equal(describeFields(tiers, tiers, template).some(f => f.outOfTemplate), false);
+    assert.throws(() => removeOutOfTemplate(tiers, template, [["cost_envelope", "model_tiers", "heavy"]]), { code: "invalid_field" });
+    const only = "quality_gates:\n  test_bar:\n    coverage_threshold_percent: 0\n";
+    assert.throws(() => removeOutOfTemplate(only, template, [["quality_gates", "test_bar", "coverage_threshold_percent"]]),
+        { code: "manual_edit" });
+    const flow = "quality_gates:\n  test_bar: { lint: x, coverage_threshold_percent: 0 }\n";
+    assert.throws(() => removeOutOfTemplate(flow, template, [["quality_gates", "test_bar", "coverage_threshold_percent"]]),
+        { code: "manual_edit" });
+});
+
+test("missing template fields are listed and added in template order with their comments", () => {
+    const text = `code_localisation:
+  backend: "auto"   # mine
+  max_results: 20
+`;
+    const missing = describeFields(text, text, template).filter(f => f.kind === "missing").map(f => f.key);
+    assert.ok(missing.includes("code_localisation.embedding_model"));
+    assert.ok(missing.includes("identity.project_name"));
+    const added = addTemplateField(text, template, ["code_localisation", "embedding_model"]);
+    const lines = added.split("\n");
+    assert.match(lines[2], /^  embedding_model: "" +# e\.g\./);
+    assert.equal(lines.slice(0, 2).join("\n") + "\n" + lines.slice(3).join("\n"), text);
+    assert.match(addTemplateField(text.replace(/\n/g, "\r\n"), template, ["code_localisation", "embedding_model"]),
+        /^code_localisation:\r\n  backend: "auto"   # mine\r\n  embedding_model: ""[^\n]*\r\n  max_results: 20\r\n$/);
+    assert.throws(() => addTemplateField(text, template, ["code_localisation", "backend"]), { code: "invalid_field" });
+    assert.throws(() => addTemplateField(text, template, ["code_localisation", "nope"]), { code: "invalid_field" });
+});
+
+test("cleanup and add-field mutate only the session draft", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const before = store.snapshot();
+    const cleaned = await store.mutate("remove-fields", { version: before.version, keys: [["custom", "future_key"]] });
+    assert.equal(cleaned.text, valid.replace("custom: { future_key: 42 }\n", ""));
+    const added = await store.mutate("add-field", { version: cleaned.version, keys: ["code_localisation", "max_results"] });
+    assert.equal(parseProfile(added.text).getIn(["code_localisation", "max_results"]), 20);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+    await assert.rejects(store.mutate("add-field", { version: before.version, keys: ["code_localisation"] }), { code: "draft_conflict" });
+});
+
+const commandProfile = `quality_gates:
+  test_bar:
+    lint:
+      command: "npm run lint" # keep
+      enabled: true
+    unit_test:
+      command: [dotnet, test]
+testing:
+  smoke:
+    command:
+      - npm
+      - "3030"
+    url: "http://localhost:3030/"
+`;
+const lintKeys = ["quality_gates", "test_bar", "lint", "command"];
+const smokeKeys = ["testing", "smoke", "command"];
+
+test("setCommand keeps each command form and every byte outside the edited value", () => {
+    const string = setCommand(commandProfile, lintKeys, { executable: "npx", args: ["eslint", "."] });
+    assert.equal(string, commandProfile.replace('"npm run lint"', '"npx eslint ."'));
+
+    const flow = setCommand(commandProfile, ["quality_gates", "test_bar", "unit_test", "command"],
+        { executable: "dotnet", args: ["test", "--no-build"] });
+    assert.equal(flow, commandProfile.replace("[dotnet, test]", "[dotnet, test, --no-build]"));
+
+    const block = setCommand(commandProfile, smokeKeys, { executable: "npm", args: ["run", "start", "--port", "3030"] });
+    assert.equal(block, commandProfile.replace('      - npm\n      - "3030"\n',
+        '      - npm\n      - run\n      - start\n      - --port\n      - "3030"\n'));
+    assert.deepEqual(parseProfile(block).toJS().testing.smoke.command, ["npm", "run", "start", "--port", "3030"]);
+});
+
+test("setCommand writes a list when an argument contains whitespace and rejects invalid input", () => {
+    const next = setCommand(commandProfile, lintKeys, { executable: "python", args: ["-c", "print(1) # x"] });
+    assert.deepEqual(parseProfile(next).toJS().quality_gates.test_bar.lint.command, ["python", "-c", "print(1) # x"]);
+    assert.match(next, /# keep/);
+    const comma = setCommand(commandProfile, ["quality_gates", "test_bar", "unit_test", "command"],
+        { executable: "dotnet", args: ["test", "a,b"] });
+    assert.deepEqual(parseProfile(comma).toJS().quality_gates.test_bar.unit_test.command, ["dotnet", "test", "a,b"]);
+    assert.throws(() => setCommand(commandProfile, ["testing", "smoke", "url"], { executable: "npm", args: [] }),
+        { code: "invalid_field" });
+    for (const command of [{ executable: " ", args: [] }, { executable: "npm run", args: [] },
+        { executable: "npm", args: [""] }, { executable: "npm", args: ["a\nb"] }, { executable: "npm", args: [1] }])
+        assert.throws(() => setCommand(commandProfile, lintKeys, command), { code: "invalid_command" });
+});
+
+test("command fields expose argv for the command editor", () => {
+    const fields = describeFields(commandProfile, commandProfile, template, true);
+    assert.deepEqual(fields.find(f => f.key === lintKeys.join(".")).argv, ["npm", "run", "lint"]);
+    assert.deepEqual(fields.find(f => f.key === smokeKeys.join(".")).argv, ["npm", "3030"]);
+    assert.equal(fields.find(f => f.key === "testing.smoke.url").command, undefined);
 });
