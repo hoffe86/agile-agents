@@ -2,30 +2,45 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import { joinSession, createCanvas, CanvasError } from "@github/copilot-sdk/extension";
 import { createStore, startServer } from "./server.mjs";
+import { ProfileError } from "./profile.mjs";
 
 const stores = new Map();
 const servers = new Map();
+let session;
+let resolveSession;
+const sessionReady = new Promise(resolve => { resolveSession = resolve; });
 
-async function openServer(ctx) {
+async function getStore(ctx, activeSession) {
     const directory = ctx.session?.workingDirectory ??
-        (await session.rpc.metadata.snapshot()).workingDirectory;
+        (await activeSession.rpc.metadata.snapshot()).workingDirectory;
     if (typeof directory !== "string" || !path.isAbsolute(directory))
         throw new CanvasError("repository_missing", "The active session's working directory is unavailable.");
     const root = await fs.realpath(directory);
     if (!stores.has(root)) {
-        const pending = createStore(root, session.workspacePath);
+        const pending = createStore(root, activeSession.workspacePath);
         stores.set(root, pending);
         pending.catch(() => {
             if (stores.get(root) === pending) stores.delete(root);
         });
     }
-    const store = await stores.get(root);
-    const listModels = typeof session.rpc.model?.list === "function"
-        ? () => session.rpc.model.list({ skipCache: true }) : undefined;
+    return await stores.get(root);
+}
+
+async function openServer(ctx) {
+    // Restoration calls open before joinSession returns; only API requests wait for the session.
+    const store = session ? await getStore(ctx, session)
+        : () => sessionReady.then(activeSession => getStore(ctx, activeSession));
+    const listModels = async () => {
+        const activeSession = await sessionReady;
+        if (typeof activeSession.rpc.model?.list !== "function")
+            throw new ProfileError("model_discovery_unavailable",
+                "This host does not expose a model catalog. You can still enter a custom model ID.", 503);
+        return activeSession.rpc.model.list({ skipCache: true });
+    };
     return { ...await startServer(store, { listModels }), store };
 }
 
-const session = await joinSession({
+session = await joinSession({
     canvases: [
         createCanvas({
             id: "solution-profile",
@@ -40,8 +55,9 @@ const session = await joinSession({
                     handler: async (ctx) => {
                         const entry = await servers.get(ctx.instanceId);
                         if (!entry) throw new CanvasError("not_open", "Open the canvas first.");
-                        const state = entry.store.snapshot();
-                        const disk = await entry.store.disk();
+                        const store = typeof entry.store === "function" ? await entry.store() : entry.store;
+                        const state = store.snapshot();
+                        const disk = await store.disk();
                         return { path: state.path, dirty: state.dirty, errors: state.errors,
                             warnings: state.warnings, conflict: disk.conflict, version: state.version,
                             generation: state.generation };
@@ -69,3 +85,4 @@ const session = await joinSession({
         }),
     ],
 });
+resolveSession(session);

@@ -1,11 +1,10 @@
 import { commands, unavailableReason } from "./commands.mjs";
 
 const $ = id => document.getElementById(id);
-// The capability stays in memory/session storage, never in requests or referrers as a URL.
+// Keep the host's canvas URL stable; fragments are excluded from HTTP requests and referrers.
 const token = location.hash.slice(1) || sessionStorage.getItem("profile-token");
 if (location.hash) {
     sessionStorage.setItem("profile-token", token);
-    history.replaceState(null, "", "/");
 }
 let state;
 let busy = false;

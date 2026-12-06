@@ -130,6 +130,12 @@ After installing or updating core, ask the default agent to reload extensions an
 agent-facing action, `status`, is read-only. No Copilot SDK package installation
 is needed: the runtime supplies it.
 
+On session restoration, the canvas serves its page before the SDK connection
+finishes initializing; authenticated profile requests wait for that connection
+and then reopen the existing session draft. Storage errors are reported without
+discarding recovery data. The host must register the extension in the active
+session before opening its canvas; a catalog entry alone is not live registration.
+
 The **Fields** view starts with an **Overview** of the central solution facts
 (project, engagement context and repository), gathered from several sections and
 edited only there. Verification configuration and one tab per remaining section
@@ -174,7 +180,12 @@ Backups are not removed automatically. A crash may leave a
 removing a genuinely abandoned lock. This is a local editor, not protection
 against another process with filesystem access intentionally replacing parent
 directories. Each panel serves only on loopback with a private capability,
-origin checks and no external assets or requests.
+origin checks and no external assets or requests. The capability stays in the
+URL fragment and session storage; fragments are not sent in HTTP requests or
+referrers. The client preserves the host-provided URL so native canvas loading
+can complete. Treat full canvas URLs in host session history or diagnostics as
+private access credentials; closing the panel or reloading the extension stops
+the listener and invalidates that URL.
 
 Saving runs only the [skill-bundled generator](AGENTS-MD-MAPPING.md#re-generation-policy)
 with fixed arguments and a private parsed JSON snapshot, as required by ADR 0005.

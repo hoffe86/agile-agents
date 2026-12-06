@@ -157,12 +157,13 @@ async function body(req) {
     catch { throw new ProfileError("invalid_json", "Expected JSON."); }
 }
 
-export async function startServer(store, { listModels } = {}) {
+export async function startServer(storeSource, { listModels } = {}) {
     const token = randomBytes(32).toString("hex");
     const cachedAssets = new Map(await Promise.all([...assets].map(async ([route, [file, type]]) =>
         [route, { data: await fs.readFile(new URL(file, import.meta.url)), type }])));
     let origin;
     const server = createServer(async (req, res) => {
+        let store;
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("Referrer-Policy", "no-referrer");
@@ -184,6 +185,7 @@ export async function startServer(store, { listModels } = {}) {
             }
             if (req.headers.authorization !== `Bearer ${token}`)
                 throw new ProfileError("unauthorized", "Reopen the canvas to obtain access.", 401);
+            store = typeof storeSource === "function" ? await storeSource() : storeSource;
             if (req.method === "GET" && url.pathname === "/api/state") json(200, store.snapshot());
             else if (req.method === "GET" && url.pathname === "/api/models") {
                 if (!listModels)
@@ -192,6 +194,7 @@ export async function startServer(store, { listModels } = {}) {
                 let catalog;
                 try { catalog = await listModels(); }
                 catch (error) {
+                    if (error instanceof ProfileError) throw error;
                     throw new ProfileError("model_discovery_failed",
                         `Could not read the current session's models: ${error.message}. Reopen the dialog to retry, or enter a custom model ID.`, 502);
                 }
