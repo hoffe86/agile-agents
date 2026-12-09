@@ -40,6 +40,25 @@
         "working-style",
         "copilot-cli"
       ]
+    },
+    {
+      "name": "daily-briefing",
+      "source": {
+        "source": "github",
+        "repo": "hoffe86/agentic-persona",
+        "path": "plugins/daily-briefing"
+      },
+      "description": "Daily Briefing for Microsoft 365: read-only source research, a four-phase briefing with browser-based To Do filing, a read-only daily/weekly agenda and an optional German podcast.",
+      "version": "0.1.0",
+      "category": "productivity",
+      "keywords": [
+        "daily-briefing",
+        "agenda",
+        "microsoft-365",
+        "to-do",
+        "podcast",
+        "copilot-cli"
+      ]
     }
   ]
 }

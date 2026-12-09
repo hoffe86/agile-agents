@@ -19,12 +19,13 @@ automatically to `agentic-universe`.
 ## Optional personal guidance
 
 The same marketplace lists the independently maintained
-[`agentic-persona`](https://github.com/hoffe86/agentic-persona) plugin. It is
-never required by the harness:
+[`agentic-persona`](https://github.com/hoffe86/agentic-persona) plugin and its
+sibling `daily-briefing` plugin. Neither is required by the harness:
 
 ```shell
 copilot plugin marketplace update agentic-universe
 copilot plugin install agentic-persona@agentic-universe
+copilot plugin install daily-briefing@agentic-universe
 ```
 
 Personal preferences may add stricter consent, but cannot waive harness
