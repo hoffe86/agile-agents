@@ -36,14 +36,17 @@ user name, local path or personal package is required.
 ## Shared marketplace
 
 `agentic-universe`, registered from `hoffe86/agile-agents`, provides shared
-discovery for `agile-agents-core` and the optional `agentic-persona` plugin.
+discovery for `agile-agents-core` and the optional `agentic-persona` and
+`daily-briefing` plugins.
 Shared discovery keeps installation in one catalog without combining ownership
 or implementation.
 
 This repository implements only core, which uses a local plugin source.
 Persona is owned and released independently in `hoffe86/agentic-persona` and
-listed through an external GitHub source. No persona code or skills are copied
-here, and installing core does not install persona.
+listed through an external GitHub source. `daily-briefing` is also owned there,
+under `plugins/daily-briefing`, and listed the same way with a `path`. No
+persona or briefing code or skills are copied here, and installing core does
+not install either.
 
 The marketplace name is a native registration/install identifier, distinct from
 repository and plugin names. See the [compatibility note](../README.md#install)
