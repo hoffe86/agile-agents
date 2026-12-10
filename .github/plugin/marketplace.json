@@ -49,7 +49,7 @@
         "path": "plugins/daily-briefing"
       },
       "description": "Daily Briefing for Microsoft 365: read-only source research, a four-phase briefing with browser-based To Do filing, a read-only daily/weekly agenda and an optional German podcast.",
-      "version": "0.1.1",
+      "version": "0.1.4",
       "category": "productivity",
       "keywords": [
         "daily-briefing",
