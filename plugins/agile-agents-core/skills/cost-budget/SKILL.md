@@ -1,7 +1,7 @@
 ---
 name: cost-budget
 description: >-
-  Gate dev-lead runs against the profile's token/AIU envelope using measured CLI
+  Gate dev-lead runs against the profile's AIU envelope using measured CLI
   usage. Load at run start, phase transitions and completion; never self-report spend.
 metadata:
   applies_to: all
@@ -14,24 +14,19 @@ metadata:
 1. **Reads the envelope** from `solution-profile.yaml`:
    ```yaml
    cost_envelope:
-     max_tokens_per_run: 2000000     # enforceable — the store meters tokens exactly
      max_aiu_per_run: 30000          # enforceable — AIU is the runtime's own cost unit
      max_aiu_per_phase: 8000
      max_aiu_per_phase_overrides:
        architect: 4000
-     usd_per_aiu:                    # optional rate card; leave EMPTY if you have none.
-                                     # 0.00 is a rate, not an absence - it makes every
-                                     # USD figure compute as 0.00 and pass silently.
-     max_usd_per_run: 25.00          # inert until usd_per_aiu is set
      model_tiers: {}        # optional advisory choices; no runtime resolver
    ```
 
-   **Gate on AIU or tokens, not USD.** The runtime meters AI units; currency is a rate-card
-   conversion it does not perform. A USD cap with no `usd_per_aiu` is inert — report it as
-   inert rather than as `0.00`.
+   **Gate on AIU.** Token counts remain reported but are informational; AIU is
+   the only metered figure used for gating. Currency is not metered:
+   the collector retains null USD fields for the event contract, never a fabricated `0.00`.
 
    **Minutes are informational.** `max_minutes_per_run` is a planning value,
-   not an enforced deadline. The collector gates tokens, AIU, and rated USD;
+   not an enforced deadline. The collector gates AIU only;
    it has no minutes gate or watchdog. Elapsed wall-clock time is the difference
    between run start and the current/end timestamp. Summed call `duration_ms`
    is not elapsed runtime: calls can overlap, and idle time is not counted.
@@ -40,9 +35,9 @@ metadata:
 
 2. **Gates run start** (called by `dev-lead` before the first author runs):
    - If `cost_envelope.enabled` is **false** → ⚠️ warn ("cost gating disabled by profile") and skip every check below for the whole run. Record it in the final report so a run that was never gated cannot be mistaken for one that passed.
-   - If `cost_envelope` is **missing** AND `engagement_context.engagement_type == external-project` → **halt** and ask the user to declare an envelope. Production external-project work without a budget is not allowed.
-   - If `cost_envelope` is missing on `internal` / `experiment` / `template` engagements → **warn** ("⚠️ No cost_envelope set — run will not be cost-gated") and continue.
-   - If `cost_envelope` is present → record the limits and continue.
+   - If `cost_envelope` is **missing** AND `solution_context.solution_type == customer` → **halt** and ask the user to declare an envelope. Customer runs require a declared envelope, but not active caps: `enabled: false` explicitly disables gating, and unset AIU caps remain unset.
+   - If `cost_envelope` is missing for any other or unset solution type → **warn** ("⚠️ No cost_envelope set — run will not be cost-gated") and continue.
+   - If `cost_envelope` is present → record its configured limits and continue; do not infer missing caps.
 
 3. **Checkpoint after each closed phase window**, before dispatching more work.
    Persist `run_started_at` from the Stage 0 `run_start` timestamp and pass it
@@ -73,15 +68,12 @@ metadata:
      python scripts/collect-usage.py \
        --event-log .copilot-runs/<run-id>/events.jsonl \
        --since <persisted-run-start-UTC> \
-       --max-tokens <cost_envelope.max_tokens_per_run> \
        --max-aiu    <cost_envelope.max_aiu_per_run> \
-       --max-usd    <cost_envelope.max_usd_per_run> \
-       --usd-per-aiu <cost_envelope.usd_per_aiu> \
        --phase <closed-window-label> --max-phase-aiu <resolved-phase-cap>
      ```
 
    Omit unset caps; pass `--phase` and `--max-phase-aiu` together or neither.
-   Pass `--max-usd` only with a rate. A zero cap is explicit, not unset.
+   A zero cap is explicit, not unset.
    The collector uses unrounded usage: **warn at ≥80%; breach at ≥110%**
    for run and phase caps (ADR 0004). Zero usage under a zero cap is allowed;
    any positive usage breaches it. Read its `warnings` and `breaches` arrays.
@@ -103,10 +95,9 @@ metadata:
    text. Each warning and breach has `scope`, `metric`, `actual`, `limit`, and
    optional `phase`.
 
-   Use `status=measured` when the collector returned rated USD, even when exit
-   code `2` reports a budget breach. Use `status=unmetered` when usage was
-   collected but `usd` is `null` and `usd_basis=not-metered`; preserve those
-   exact values and never write `$0.00`. For exit `3`, use
+   Use `status=unmetered` when usage was collected, even when exit `2` reports
+   a budget breach. Preserve `usd: null` and `usd_basis: not-metered` and never
+   write `$0.00`. For exit `3`, use
    `status=unavailable` with the collector source and its failure reason. When
    the profile disabled cost gating, use `status=disabled` with that reason.
    Failed or partial runs also include `payload.termination_reason`. These are
@@ -140,8 +131,8 @@ When the envelope is exceeded, emit the markdown report defined in `references/c
 
 - `scripts/collect-usage.py` — reads the CLI's usage store read-only and emits
   `{ totals, by_phase, by_agent, usd, usd_basis, unattributed, warnings, breaches }`.
-  Flags: `--event-log`, `--since`, `--usd-per-aiu`, run caps `--max-tokens`,
-  `--max-aiu`, `--max-usd`, and `--phase` / `--max-phase-aiu`. Exit **2** at
+  Flags: `--event-log`, `--since`, run cap `--max-aiu`, and
+  `--phase` / `--max-phase-aiu`. Exit **2** at
   110% of a cap, **3** for unavailable usage or invalid metering configuration.
 
   **Exit 3 is a tooling failure, not a budget breach** — no `python3`, no store, or a

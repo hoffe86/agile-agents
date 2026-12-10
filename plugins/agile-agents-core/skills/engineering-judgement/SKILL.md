@@ -28,7 +28,7 @@ Report verified outcomes; if blocked, name exactly what remains and why.
 | Reversible but visible — an already-present dependency used in a new place, a changed log line, a new internal interface | Decide, and note it in the hand-off / trade-off channel. |
 | Expensive or impossible to reverse — public API shape, persisted data schema, event contract, a **new** dependency, cloud topology, anything another team consumes, anything that deletes or migrates data | Stop. Not yours to decide alone, however obvious the answer looks. |
 
-Calibrate using `identity.lifecycle_stage` and `engagement_context.engagement_type`.
+Calibrate using `identity.lifecycle_stage` and `solution_context.solution_type`.
 Unfamiliar facts require research (`read-repo-context` §9), not permission;
 escalate decisions above your authority.
 

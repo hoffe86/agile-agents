@@ -8,7 +8,7 @@ proposed changes.
 | An agent, skill or MCP server in a manifest | The plugin declares it for discovery. | A compatible host, actual availability and the necessary permissions. A capability listing is not evidence that a skill was invoked. |
 | A read-only review contract | The reviewer is required not to change state. | Host and service access controls where technical isolation is required. A role contract is not a sandbox. |
 | A worker hand-off or an event reporting a pass | A producer supplied an account of the work or a milestone was recorded. | Test/check results for the actual content, an independent verdict and evidence for the original criterion. |
-| A preferred model or a USD cap | The solution recorded a preference or financial policy. | Native model selection and measured usage. A dollar amount cannot be computed without a rate; a minutes estimate is not a deadline. |
+| A preferred model or an AIU cap | The solution recorded a preference or usage limit. | Native model selection and measured usage. Currency is not metered; a minutes estimate is not a deadline. |
 | An offline score or a simulated scenario | Evidence about the input and metric that were actually exercised. | Separate outcome evidence. A simulation cannot stand in for human approval in delivery. |
 
 ## Reliability and maintenance

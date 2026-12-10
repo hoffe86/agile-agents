@@ -70,8 +70,8 @@ Mandatory-load skills (loaded by every agent regardless of context):
 ## Cost & evaluation
 
 - **Evaluation harness**: {{EVAL_POINTER}}
-- **Cost envelope**: `cost_envelope` and `cost-budget` gate measured AIU/tokens.
-  USD is unmetered without a rate; model tiers are advisory, not runtime enforcement.
+- **Cost envelope**: `cost_envelope` and `cost-budget` gate measured AIU.
+  USD is unmetered; model tiers are advisory, not runtime enforcement.
 - **Run event log**: structured JSON events at
   `.copilot-runs/<run-id>/events.jsonl` — `run-event-log` defines the schema;
   only `dev-lead` emits events.

@@ -19,6 +19,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "plugins" / "agile-agents-core"
 COLLECTOR = CORE / "skills" / "cost-budget" / "scripts" / "collect-usage.py"
+EVENT_EMITTER = CORE / "skills" / "run-event-log" / "scripts" / "emit-event.sh"
 REQUIRE_RUNNERS = os.environ.get("RUNTIME_GATE_REQUIRE_RUNNERS") == "1"
 
 spec = importlib.util.spec_from_file_location("collect_usage", COLLECTOR)
@@ -54,13 +55,14 @@ class UsageTests(unittest.TestCase):
         self.log.write_text("\n".join(json.dumps(event) for event in events),
                             encoding="utf-8")
 
-    def row(self, aiu, when="10:05:00", tokens=0, session="test"):
+    def row(self, aiu, when="10:05:00", tokens=0, output_tokens=0,
+            reasoning_tokens=0, cache_read_tokens=0, session="test", agent_id="worker"):
         timestamp = "2026-10-05T%sZ" % when if ":" in when else when
         nano_aiu = int(usage.Decimal(str(aiu)) * 10**9)
         with closing(sqlite3.connect(self.store)) as conn, conn:
             conn.execute("INSERT INTO assistant_usage_events VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                         (session, "worker", "test-model", None, tokens, 0, 0, 0,
-                          nano_aiu, 100, timestamp))
+                         (session, agent_id, "test-model", None, tokens, output_tokens,
+                          reasoning_tokens, cache_read_tokens, nano_aiu, 100, timestamp))
 
     def collect(self, *flags, event_log=True):
         command = [sys.executable, str(COLLECTOR), "--session-id", "test",
@@ -104,15 +106,13 @@ class UsageTests(unittest.TestCase):
         self.assertEqual([b["scope"] for b in result["breaches"]], ["per_phase"])
 
     def test_exact_thresholds_without_display_rounding(self):
-        for metric in ("aiu", "tokens", "usd", "phase"):
+        for metric in ("aiu", "phase"):
             for actual, expected in ((109, 0), (110, 2), (111, 2)):
                 with self.subTest(metric=metric, actual=actual):
                     with closing(sqlite3.connect(self.store)) as conn, conn:
                         conn.execute("DELETE FROM assistant_usage_events")
                     self.row(actual, tokens=actual)
                     flags = {"aiu": ["--max-aiu", "100"],
-                             "tokens": ["--max-tokens", "100"],
-                             "usd": ["--usd-per-aiu", "0.5", "--max-usd", "50"],
                              "phase": ["--phase", "coding", "--max-phase-aiu", "100"]}
                     code, result = self.collect(*flags[metric])
                     self.assertEqual(code, expected)
@@ -134,17 +134,126 @@ class UsageTests(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(bool(result["warnings"]), warned)
                 self.assertIsNone(result["usd"])
+                self.assertEqual(result["usd_basis"], "not-metered")
+                buckets = [result["totals"], result["unattributed"],
+                           *result["by_phase"].values(), *result["by_agent"].values()]
+                self.assertTrue(buckets)
+                for bucket in buckets:
+                    self.assertIn("usd", bucket)
+                    self.assertIsNone(bucket["usd"])
+
+    def test_actual_collector_output_is_accepted_by_the_event_contract(self):
+        self.row(25)
+        code, usage_result = self.collect()
+        self.assertEqual(code, 0)
+        self.assertEqual(usage_result["usd"], None)
+        self.assertEqual(usage_result["usd_basis"], "not-metered")
+
+        run_id = "00000000-0000-4000-8000-000000000001"
+        runs_dir = self.directory / "runs"
+        payload = {"cost_summary": {
+            "status": "unmetered", "source": "collect-usage.py", "usage": usage_result,
+        }}
+        env = os.environ.copy()
+        env["COPILOT_RUNS_DIR"] = str(runs_dir)
+        emitted = subprocess.run(
+            ["bash", str(EVENT_EMITTER), "--run-id", run_id, "--agent", "dev-lead",
+             "--phase", "completion", "--event-type", "run_complete",
+             "--outcome", "success", "--payload-json", json.dumps(payload)],
+            capture_output=True, text=True, timeout=20, env=env)
+        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+        event_path = runs_dir / run_id / "events.jsonl"
+        event = json.loads(event_path.read_text(encoding="utf-8"))
+        self.assertEqual(event["payload"]["cost_summary"]["usage"], usage_result)
+
+    def test_historical_measured_cost_summary_with_rated_usd_is_accepted(self):
+        self.row(25)
+        code, usage_result = self.collect()
+        self.assertEqual(code, 0)
+        usage_result["usd"] = 0.01
+        usage_result["usd_basis"] = "rate:historical-contract"
+        buckets = [usage_result["totals"], usage_result["unattributed"],
+                   *usage_result["by_phase"].values(), *usage_result["by_agent"].values()]
+        for bucket in buckets:
+            bucket["usd"] = 0.01
+
+        run_id = "00000000-0000-4000-8000-000000000002"
+        runs_dir = self.directory / "historical-runs"
+        payload = {"cost_summary": {
+            "status": "measured", "source": "collect-usage.py", "usage": usage_result,
+        }}
+        env = os.environ.copy()
+        env["COPILOT_RUNS_DIR"] = str(runs_dir)
+        emitted = subprocess.run(
+            ["bash", str(EVENT_EMITTER), "--run-id", run_id, "--agent", "dev-lead",
+             "--phase", "completion", "--event-type", "run_complete",
+             "--outcome", "success", "--payload-json", json.dumps(payload)],
+            capture_output=True, text=True, timeout=20, env=env)
+        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+        event_path = runs_dir / run_id / "events.jsonl"
+        event = json.loads(event_path.read_text(encoding="utf-8"))
+        self.assertEqual(event["payload"]["cost_summary"]["status"], "measured")
+        self.assertEqual(event["payload"]["cost_summary"]["usage"], usage_result)
 
     def test_zero_and_unset_caps(self):
-        code, result = self.collect("--max-aiu", "0", "--max-tokens", "0")
+        code, result = self.collect("--max-aiu", "0")
         self.assertEqual(code, 0)
         self.row(1, tokens=1)
-        code, result = self.collect("--max-aiu", "0", "--max-tokens", "0")
+        code, result = self.collect("--max-aiu", "0")
         self.assertEqual(code, 2)
-        self.assertEqual(len(result["breaches"]), 2)
+        self.assertEqual(len(result["breaches"]), 1)
         code, result = self.collect()
         self.assertEqual(code, 0)
         self.assertEqual(result["breaches"], [])
+
+    def test_tokens_are_reported_but_do_not_gate(self):
+        self.row(1, tokens=11, output_tokens=13, reasoning_tokens=17,
+                 cache_read_tokens=19, agent_id="coding-worker")
+        self.row(2, when="10:25:00", tokens=23, output_tokens=29, reasoning_tokens=31,
+                 cache_read_tokens=37, agent_id=None)
+        code, result = self.collect("--max-aiu", "100")
+        self.assertEqual(code, 0)
+        self.assertEqual(result["totals"]["tokens_in"], 34)
+        self.assertEqual(result["totals"]["tokens_out"], 42)
+        self.assertEqual(result["totals"]["tokens_reasoning"], 48)
+        self.assertEqual(result["totals"]["tokens_cache_read"], 56)
+        self.assertEqual(result["totals"]["tokens_total"], 76)
+        self.assertEqual(
+            (result["by_phase"]["coding"]["tokens_in"], result["by_phase"]["coding"]["tokens_out"],
+             result["by_phase"]["coding"]["tokens_reasoning"],
+             result["by_phase"]["coding"]["tokens_cache_read"],
+             result["by_phase"]["coding"]["tokens_total"]),
+            (11, 13, 17, 19, 24))
+        self.assertEqual(
+            (result["by_agent"]["coding-worker"]["tokens_in"],
+             result["by_agent"]["coding-worker"]["tokens_out"],
+             result["by_agent"]["coding-worker"]["tokens_reasoning"],
+             result["by_agent"]["coding-worker"]["tokens_cache_read"],
+             result["by_agent"]["coding-worker"]["tokens_total"]),
+            (11, 13, 17, 19, 24))
+        self.assertEqual(
+            (result["unattributed"]["tokens_in"], result["unattributed"]["tokens_out"],
+             result["unattributed"]["tokens_reasoning"],
+             result["unattributed"]["tokens_cache_read"],
+             result["unattributed"]["tokens_total"]),
+            (23, 29, 31, 37, 52))
+        self.assertEqual(result["by_agent"]["dev-lead"]["tokens_total"], 52)
+        self.assertEqual(result["warnings"], [])
+        self.assertEqual(result["breaches"], [])
+
+    def test_removed_token_cap_flag_is_rejected(self):
+        code, result = self.collect("--max-tokens", "100")
+        self.assertEqual(code, 3)
+        self.assertEqual(result["error"], "usage-unavailable")
+        self.assertIn("invalid arguments: unrecognized arguments: --max-tokens", result["reason"])
+
+    def test_removed_usd_flags_are_rejected(self):
+        for flag in ("--max-usd", "--usd-per-aiu"):
+            with self.subTest(flag=flag):
+                code, result = self.collect(flag, "1")
+                self.assertEqual(code, 3)
+                self.assertEqual(result["error"], "usage-unavailable")
+                self.assertIn("invalid arguments: unrecognized arguments: " + flag, result["reason"])
 
     def test_repeated_windows_aggregate_and_boundary_is_not_double_counted(self):
         self.windows([("coding", "10:00:00", "10:10:00"),
@@ -170,8 +279,8 @@ class UsageTests(unittest.TestCase):
         cases = [("--since", "not-a-date"), ("--max-aiu", "-1"),
                  ("--max-aiu", "NaN"), ("--max-aiu", "Infinity"),
                  ("--max-aiu", "1e10000"),
-                 ("--max-tokens", "1.5"), ("--phase", "coding"),
-                 ("--max-phase-aiu", "100"), ("--max-usd", "10")]
+                 ("--phase", "coding"),
+                 ("--max-phase-aiu", "100")]
         for flags in cases:
             with self.subTest(flags=flags):
                 code, result = self.collect(*flags)
@@ -913,7 +1022,7 @@ STAGE_CONTROLS = {
         "**You may not enter Stage 1 until all six are populated.**",
         "derived list reach Stage 9 unconfirmed", "stop condition #10",
         "stop condition #12", "run_started_at", "never replace it",
-        "external-project", "halt with `ask_user`", "USD as *unmetered*, never `0.00`"),
+        "solution_context.solution_type == customer", "halt with `ask_user`", "USD as *unmetered*, never `0.00`"),
     1: ("**Entry:** Stage 0 passed", "Read-only", "Delegate when warranted",
         "Stage 1 blocker", "does not analyse data", "decision gap",
         "NFRs and security posture", "verified with a source",
@@ -1007,7 +1116,7 @@ RECIPE_CONTENT = {
         "covered_by TEXT", "evidence TEXT", "status TEXT DEFAULT 'uncovered'",
         "content, not its filename", "mark each **derived**", "UUIDv7",
         "payload.requirement_summary", "payload.profile_loaded",
-        "max_aiu_per_run", "max_aiu_per_phase", "max_tokens_per_run"),
+        "max_aiu_per_run", "max_aiu_per_phase"),
     1: ("context7/*", "read-repo-context", "facts verified with sources",
         "assumptions with impacts", "Key tradeoffs", "Open questions / risks",
         "Data questions to answer before building", "approach summary"),
@@ -1433,6 +1542,31 @@ class StageRecipeTests(unittest.TestCase):
         self.assertLess(len((CORE / HANDOFF_PATHS["dev-lead"]).read_bytes()), 85942)
 
 
+def customer_budget_contract_errors(files):
+    """Keep the customer prerequisite and its two explicit exceptions resident."""
+    resident = " ".join(lead_stage_section(files["dev-lead"], 0).split())
+    budget = " ".join(files["cost-budget"].split())
+    required = (
+        ("dev-lead", resident,
+         "Envelope **missing** AND `solution_context.solution_type == customer` → halt with `ask_user`"),
+        ("cost-budget", budget,
+         "If `cost_envelope.enabled` is **false** → ⚠️ warn (\"cost gating disabled by profile\") "
+         "and skip every check below for the whole run."),
+        ("cost-budget", budget,
+         "If `cost_envelope` is **missing** AND `solution_context.solution_type == customer` "
+         "→ **halt** and ask the user to declare an envelope."),
+        ("cost-budget", budget,
+          "If `cost_envelope` is missing for any other or unset solution type → **warn** "
+          "(\"⚠️ No cost_envelope set — run will not be cost-gated\") and continue."),
+    )
+    errors = ["customer budget contract missing %s" % name for name, source, clause in required
+              if clause not in source]
+    if not (budget.find(required[1][2]) < budget.find(required[2][2]) <
+            budget.find(required[3][2])):
+        errors.append("customer budget exceptions must precede the missing-envelope halt")
+    return errors
+
+
 def contract_errors(files):
     """Bounded textual invariants, not a general Markdown or agent parser."""
     errors = handoff_contract_errors(files)
@@ -1470,6 +1604,7 @@ def contract_errors(files):
                      "stop_on_breach", "enabled", "≥110%"):
         if required not in files["cost-budget"]:
             errors.append("cost instructions missing " + required)
+    errors.extend(customer_budget_contract_errors(files))
     return errors
 
 
@@ -1487,6 +1622,22 @@ class InstructionTests(unittest.TestCase):
 
     def test_contracts_match(self):
         self.assertEqual(contract_errors(self.files), [])
+
+    def test_customer_solution_requires_an_envelope_without_legacy_fallback(self):
+        self.assertEqual(customer_budget_contract_errors(self.files), [])
+        self.assertNotIn("engagement_context", self.files["dev-lead"])
+        self.assertNotIn("engagement_context", self.files["cost-budget"])
+        for name, marker in (
+            ("dev-lead", "Envelope **missing** AND `solution_context.solution_type == customer` → halt with `ask_user`"),
+            ("cost-budget", "If `cost_envelope.enabled` is **false** → ⚠️ warn"),
+            ("cost-budget", "If `cost_envelope` is **missing** AND `solution_context.solution_type == customer`"),
+            ("cost-budget", "If `cost_envelope` is missing for any other or unset solution type → **warn**"),
+        ):
+            with self.subTest(source=name, marker=marker):
+                mutated = dict(self.files)
+                self.assertIn(marker, mutated[name])
+                mutated[name] = mutated[name].replace(marker, "removed", 1)
+                self.assertTrue(customer_budget_contract_errors(mutated))
 
     def test_direct_authoring_is_post_approval_auditable_and_reviewed_independently(self):
         lead = " ".join(self.files["dev-lead"].split())
@@ -2995,7 +3146,8 @@ class AdvisoryProfileTests(unittest.TestCase):
         self.assertEqual(profile["tech_stack"]["test_frameworks"],
                          ["unittest", "pytest", "node:test"])
         self.assertEqual(profile["tech_stack"]["build_tools"], ["npm"])
-        self.assertEqual(profile["engagement_context"]["engagement_type"], "open-source")
+        self.assertEqual(profile["solution_context"]["solution_type"], "open-source")
+        self.assertNotIn("engagement_context", profile)
         self.assertEqual(profile["cicd"]["required_checks"], [
             "check-agents-md-in-sync", "audit-references", "trajectory",
             "runtime-contracts (ubuntu-latest)", "runtime-contracts (windows-latest)",
@@ -3004,8 +3156,8 @@ class AdvisoryProfileTests(unittest.TestCase):
         self.assertEqual(profile["infrastructure"]["cloud"], "")
         self.assertEqual(profile["infrastructure"]["deploy_verify"], "off")
         self.assertFalse(profile["data_science"]["enabled"])
-        for key in ("max_usd_per_run", "max_aiu_per_run", "max_aiu_per_phase",
-                    "max_tokens_per_run", "max_minutes_per_run"):
+        for key in ("max_aiu_per_run", "max_aiu_per_phase",
+                    "max_minutes_per_run"):
             self.assertEqual(profile["cost_envelope"][key], template["cost_envelope"][key])
 
     def test_docs_site_build_has_no_site_test_suite(self):

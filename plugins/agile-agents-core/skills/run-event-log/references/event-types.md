@@ -40,16 +40,15 @@ Last event. Requires `outcome` and `payload.cost_summary`; a `fail` or
 
 The cost summary preserves the cost collector's result and provenance. Use:
 
-- `status=measured` with `source=collect-usage.py` and the unmodified `usage`
-  object when a USD rate was supplied.
-- `status=unmetered` with the same source and usage object when measured
+- `status=unmetered` with `source=collect-usage.py` and the unmodified usage object when measured
   tokens/AIU are available but `usage.usd` is `null` and
   `usage.usd_basis=not-metered`.
 - `status=unavailable` with the source and a reason when collection failed.
 - `status=disabled` with a reason when the profile disabled cost gating.
 
 Do not manufacture zeroes or summarize values from memory. The collector's
-`usage` JSON is the evidence; a null USD amount is not `$0.00`.
+`usage` JSON is the evidence; a null USD amount is not `$0.00`. The schema
+continues to accept historical `status=measured` events with rated USD.
 
 ```json
 {

@@ -17,6 +17,7 @@ const ENUMS = {
     "identity.lifecycle_stage": ["poc", "pilot", "production", "sunset"],
     "backlog.platform": ["github-issues", "ado-boards", "jira", "linear", "none"],
     "tech_stack.test_discipline": ["tdd", "bdd", "test-after", "none"],
+    "solution_context.solution_type": ["internal", "customer", "open-source", "partner"],
     "infrastructure.deploy_verify": ["off", "dev"],
 };
 
@@ -382,21 +383,44 @@ export function removeOutOfTemplate(text, template, requested) {
         throw new ProfileError("invalid_field", "Select at least one field to remove.");
     const doc = parseProfile(text);
     const model = parseProfile(template);
-    const roots = new Map();
+    const selected = new Map();
     for (const keys of requested) {
         const root = outOfTemplateRoot(model, keys);
         if (!root || !doc.hasIn(keys))
             throw new ProfileError("invalid_field", `${keys.join(".")} is not a field outside the current template.`);
-        roots.set(root.join("\u0000"), root);
+        selected.set(keys.join("\u0000"), keys);
     }
+    const requestedPaths = [...selected.values()];
+    if (requestedPaths.some(path => requestedPaths.some(other => other.length > path.length &&
+        path.every((part, index) => other[index] === part))))
+        throw new ProfileError("invalid_field", "Select fields without overlapping parent mappings.");
+    const selectedLeaves = new Set(selected.keys());
+    const removableMappings = entries(doc.contents)
+        .filter(({ keys, node }) => keys.length && isMap(node) &&
+            outOfTemplateRoot(model, keys))
+        .filter(({ keys, node }) => {
+            const descendants = leaves(node).map(field => [...keys, ...field.keys]);
+            return descendants.length > 0 &&
+                descendants.every(path => selectedLeaves.has(path.join("\u0000")));
+        })
+        .map(({ keys }) => keys)
+        .sort((a, b) => a.length - b.length);
+    const collapsed = removableMappings.filter(path => !removableMappings.some(other =>
+        other.length < path.length && other.every((part, index) => path[index] === part)));
+    const paths = [
+        ...[...selected.values()].filter(path => !collapsed.some(root =>
+            root.length <= path.length && root.every((part, index) => path[index] === part))),
+        ...collapsed,
+    ];
     const expected = parseProfile(text);
+    const selectedPaths = new Set(paths.map(path => path.join("\u0000")));
     const ranges = [];
-    for (const root of roots.values()) {
-        expected.deleteIn(root);
-        const parent = mapAt(doc, root.slice(0, -1));
-        const label = root.join(".");
-        const pair = blockPair(text, parent, root.at(-1), label);
-        if (parent.items.every(p => roots.has([...root.slice(0, -1), p.key.value].join("\u0000"))))
+    for (const keys of paths) {
+        expected.deleteIn(keys);
+        const parent = mapAt(doc, keys.slice(0, -1));
+        const label = keys.join(".");
+        const pair = blockPair(text, parent, keys.at(-1), label);
+        if (parent.items.every(p => selectedPaths.has([...keys.slice(0, -1), p.key.value].join("\u0000"))))
             throw new ProfileError("manual_edit", `Removing ${label} would empty its parent mapping; edit it in the YAML view.`);
         ranges.push([lineStart(text, pair.key.range[0]), pairEnd(text, pair)]);
     }

@@ -138,6 +138,68 @@ test("fields outside the current template are identified without dropping them",
     assert.equal(parseProfile(valid).getIn(["custom", "future_key"]), 42);
 });
 
+test("legacy token limit is eligible for explicit cleanup", () => {
+    const text = `${valid}cost_envelope:\n  max_aiu_per_run: 30000\n  max_tokens_per_run: 2000000 # obsolete\n`;
+    const field = describeFields(text, text, template, true).find(f => f.key === "cost_envelope.max_tokens_per_run");
+    assert.equal(field.outOfTemplate, true);
+    assert.equal(removeOutOfTemplate(text, template, [field.keys]),
+        text.replace("  max_tokens_per_run: 2000000 # obsolete\n", ""));
+});
+
+test("removed context and USD settings are eligible for cleanup", () => {
+    const text = `${valid}solution_context:\n  solution_type: customer\n  delivery_phase: build\n` +
+        "  contract_type: fixed-price\n  ip_ownership: client\ncost_envelope:\n" +
+        "  max_aiu_per_run: 30000\n  usd_per_aiu: 0.5\n  max_usd_per_run: 25\n";
+    const fields = describeFields(text, text, template, true);
+    for (const key of ["solution_context.delivery_phase", "solution_context.contract_type",
+        "solution_context.ip_ownership", "cost_envelope.usd_per_aiu", "cost_envelope.max_usd_per_run"]) {
+        assert.equal(fields.find(field => field.key === key).outOfTemplate, true, key);
+    }
+});
+
+test("solution type offers the supported audiences and rejects unknown values", () => {
+    const text = `${valid}solution_context:\n  solution_type: customer\n`;
+    const field = describeFields(text, text, template, true).find(f => f.key === "solution_context.solution_type");
+    assert.deepEqual(field.choices, ["internal", "customer", "open-source", "partner"]);
+    assert.equal(field.outOfTemplate, false);
+    assert.equal(validateProfile(text, template).errors.length, 0);
+    assert.ok(validateProfile(text.replace("customer", "external-project"), template)
+        .errors.some(e => e.path === "solution_context.solution_type"));
+});
+
+test("cleaning one obsolete field preserves every unchecked value byte-for-byte", () => {
+    const text = `${valid}engagement_context:\n  engagement_type: external-project # selected\n` +
+        "  delivery_phase: build # keep\n  third_parties:\n    - name: vendor-a\n      role: hosting\n" +
+        "  contractual_constraints:\n    - data_residency: EU\n    - nda: required\n";
+    const fields = describeFields(text, text, template, true);
+    const legacy = fields.find(f => f.key === "engagement_context.engagement_type");
+    assert.equal(legacy.outOfTemplate, true);
+    assert.equal(fields.find(f => f.key === "solution_context.solution_type").kind, "missing");
+    const expected = text.replace("  engagement_type: external-project # selected\n", "");
+    const cleaned = removeOutOfTemplate(text, template, [legacy.keys]);
+    assert.equal(cleaned, expected);
+    assert.equal(parseProfile(cleaned).getIn(["engagement_context", "delivery_phase"]), "build");
+    assert.deepEqual(parseProfile(cleaned).getIn(["engagement_context", "third_parties"]).toJSON(),
+        [{ name: "vendor-a", role: "hosting" }]);
+    assert.deepEqual(parseProfile(cleaned).getIn(["engagement_context", "contractual_constraints"]).toJSON(),
+        [{ data_residency: "EU" }, { nda: "required" }]);
+});
+
+test("cleaning every leaf in a nested obsolete mapping preserves its unchecked sibling", () => {
+    const text = `${valid}engagement_context:\n  keep: preserve\n  details:\n` +
+        "    owner: old-team\n    region: EU\n  enabled: true\n";
+    const paths = [
+        ["engagement_context", "details", "owner"],
+        ["engagement_context", "details", "region"],
+    ];
+
+    const cleaned = removeOutOfTemplate(text, template, paths);
+
+    assert.equal(cleaned, text.replace("  details:\n    owner: old-team\n    region: EU\n", ""));
+    assert.equal(parseProfile(cleaned).getIn(["engagement_context", "keep"]), "preserve");
+    assert.equal(parseProfile(cleaned).getIn(["engagement_context", "enabled"]), true);
+});
+
 test("session drafts survive provider reload, share a document identity and never write profile implicitly", async t => {
     const { root, workspace } = await fixture(t);
     const store = await createStore(root, workspace);
@@ -149,6 +211,68 @@ test("session drafts survive provider reload, share a document identity and neve
     assert.equal(reopened.snapshot().text, snapshot.text);
     await assert.rejects(store.mutate("edit", { version: 0, keys: ["identity", "project_name"], value: "stale" }),
         { code: "draft_conflict" });
+});
+
+test("restored drafts use the current template and suggestions without changing saved bytes", async t => {
+    const profileText = `${valid}engagement_context:\n  old_field: "keep me" # preserve these bytes\n`;
+    const savedBaseText = profileText.replace('"example"', '"older base"');
+    const { root, workspace } = await fixture(t, profileText);
+    await fs.mkdir(path.join(root, "docs"));
+
+    const oldTemplate = template
+        .replace('  solution_type: ""             # internal | customer | open-source | partner\n', "")
+        .concat('\nengagement_context:\n  old_field: ""\n');
+    const draftFile = path.join(workspace, `solution-profile-draft-${digest(root).slice(0, 20)}.json`);
+    await fs.mkdir(workspace, { recursive: true });
+    await fs.writeFile(draftFile, JSON.stringify({
+        root,
+        text: profileText,
+        baseText: savedBaseText,
+        revision: digest(savedBaseText),
+        exists: true,
+        version: 6,
+        template: oldTemplate,
+        suggestions: {
+            "documentation.location": {
+                value: "obsolete-docs/",
+                source: "stale saved discovery",
+                origin: "Discovered (confirm)",
+            },
+        },
+    }));
+
+    const store = await createStore(root, workspace);
+    const snapshot = store.snapshot();
+    assert.equal(snapshot.text, profileText);
+    assert.equal(snapshot.dirty, true);
+    assert.equal(snapshot.fields.find(field => field.key === "engagement_context.old_field").outOfTemplate, true);
+    assert.equal(snapshot.fields.find(field => field.key === "solution_context.solution_type").kind, "missing");
+    assert.equal(snapshot.fields.find(field => field.key === "documentation.location").suggestion.value, "docs/");
+    assert.deepEqual(await store.disk(), {
+        text: profileText,
+        exists: true,
+        revision: digest(profileText),
+        conflict: true,
+    });
+    await assert.rejects(store.mutate("edit", {
+        version: 5, keys: ["identity", "project_name"], value: "stale",
+    }), { code: "draft_conflict" });
+    await assert.rejects(store.mutate("save", { version: 6, reviewedHash: digest(profileText) }),
+        { code: "conflict" });
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), profileText);
+    assert.equal(store.snapshot().text, profileText);
+    assert.equal(store.snapshot().revision, digest(savedBaseText));
+    assert.equal(store.snapshot().version, 6);
+    assert.equal((await store.disk()).conflict, true);
+    const persistedDraft = JSON.parse(await fs.readFile(draftFile, "utf8"));
+    assert.equal(persistedDraft.text, profileText);
+    assert.equal(persistedDraft.revision, digest(savedBaseText));
+    assert.equal(persistedDraft.version, 6);
+    await assert.rejects(store.mutate("save", { version: 6, reviewedHash: "stale" }),
+        { code: "preview_changed" });
+    const unchanged = await store.mutate("draft", { version: 6, text: profileText });
+    assert.equal(unchanged.version, 7);
+    assert.equal(unchanged.text, profileText);
 });
 
 test("explicit save requires exact preview and retains the prior file for recovery", async t => {
@@ -643,6 +767,17 @@ test("cleanup refuses template fields, model tier entries, emptied parents and f
     const flow = "quality_gates:\n  test_bar: { lint: x, coverage_threshold_percent: 0 }\n";
     assert.throws(() => removeOutOfTemplate(flow, template, [["quality_gates", "test_bar", "coverage_threshold_percent"]]),
         { code: "manual_edit" });
+});
+
+test("cleanup rejects overlapping parent and child selections without changing the source", () => {
+    const text = `${valid}future:\n  branch:\n    leaf: keep\n`;
+    const original = text;
+
+    assert.throws(() => removeOutOfTemplate(text, template, [
+        ["future", "branch"],
+        ["future", "branch", "leaf"],
+    ]), { code: "invalid_field" });
+    assert.equal(text, original);
 });
 
 test("missing template fields are listed and added in template order with their comments", () => {

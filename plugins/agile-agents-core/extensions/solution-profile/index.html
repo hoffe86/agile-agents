@@ -58,6 +58,10 @@
     <p id="message" role="status" aria-live="polite"></p>
     <h2 id="view-title" tabindex="-1">Fields</h2>
     <section id="form-view" aria-label="Profile fields">
+      <aside id="cleanup-notice" class="notice cleanup-notice" role="status" hidden>
+        <p id="cleanup-notice-message"></p>
+        <button id="review-unused-fields" type="button">Review unused fields</button>
+      </aside>
       <div id="fields"></div>
     </section>
     <section id="yaml-view" aria-label="YAML editor" hidden>

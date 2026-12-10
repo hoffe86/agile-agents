@@ -139,7 +139,7 @@ unsafe browser code; `reviewer-read-only-rules` is authoritative.
 
 Only `dev-lead` emits run events. Pair every phase_start with phase_complete.
 No self-reported token/cost fields: collect CLI usage with `collect-usage.py`.
-Gate on measured AIU/tokens, not USD; USD is null without a rate. Unavailable
+Gate on measured AIU; USD is unmetered. Unavailable
 telemetry (exit 3) warns, not a budget breach. Never invent zero usage.
 
 Keep `metadata.model_tier`: mid for coding, infrastructure, backlog-manager,

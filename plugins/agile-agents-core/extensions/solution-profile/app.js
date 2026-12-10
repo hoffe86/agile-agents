@@ -14,7 +14,7 @@ let activeTab = "overview";
 // Central solution facts shown together; each field is edited only here, not in its section tab.
 const OVERVIEW_GROUPS = [
     { title: "Project", keys: ["identity.project_name", "identity.codename", "identity.lifecycle_stage", "identity.owner", "identity.tech_lead"] },
-    { title: "Context", keys: ["engagement_context.engagement_type", "identity.customer", "identity.business_unit"] },
+    { title: "Context", keys: ["solution_context.solution_type", "identity.customer", "identity.business_unit"] },
     { title: "Repository", keys: ["identity.repo_url", "identity.default_branch"] },
 ];
 let currentView = "form";
@@ -195,7 +195,7 @@ function renderCleanup() {
     $("cleanup-list").replaceChildren(...cleanupFields.map((field, index) => {
         const input = element("input");
         input.type = "checkbox";
-        input.checked = true;
+        input.checked = false;
         input.dataset.cleanupIndex = String(index);
         const label = element("label");
         label.append(input, element("code", field.key), element("span", cleanupPreview(field.value), "cleanup-value"));
@@ -612,11 +612,20 @@ function fieldControl(field) {
     return wrapper;
 }
 
+function renderCleanupNotice(fields) {
+    const obsolete = fields.filter(f => f.outOfTemplate);
+    $("cleanup-notice").hidden = obsolete.length === 0;
+    $("cleanup-notice-message").textContent = obsolete.length
+        ? `${obsolete.length} profile field${obsolete.length === 1 ? " is" : "s are"} outside the current template. Review the values and preserve anything you still need before selecting fields to remove.`
+        : "";
+    return obsolete;
+}
+
 function renderFields() {
     const query = $("search").value.trim().toLowerCase();
     const hiddenBy = dependentsOfDisabled();
     const matches = state.fields.filter(f => !hiddenBy.has(f.key) && `${f.key} ${f.hint}`.toLowerCase().includes(query));
-    const outOfTemplate = matches.filter(f => f.outOfTemplate);
+    const outOfTemplate = renderCleanupNotice(state.fields);
     const fields = matches.filter(f => !f.outOfTemplate);
     const overviewKeys = OVERVIEW_GROUPS.flatMap(group => group.keys);
     const overview = fields.filter(f => overviewKeys.includes(f.key));
@@ -935,6 +944,7 @@ $("cleanup-form").addEventListener("submit", async e => {
 });
 $("cancel-cleanup").addEventListener("click", closeCleanup);
 $("close-cleanup").addEventListener("click", closeCleanup);
+$("review-unused-fields").addEventListener("click", openCleanup);
 $("cleanup-list").addEventListener("change", syncCleanup);
 $("cleanup-all").addEventListener("change", e => {
     $("cleanup-list").querySelectorAll("input[type=checkbox]").forEach(box => { box.checked = e.target.checked; });

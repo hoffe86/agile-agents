@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { commands, unavailableReason } from "../commands.mjs";
 
 // Only the host SDK boundary is replaced; copied plugin code, YAML and generators run unchanged.
 const sdk = `data:text/javascript,${encodeURIComponent(`
@@ -89,6 +90,182 @@ async function fixture(t, { restore = false, prepare } = {}) {
         },
     };
 }
+
+test("the installed cleanup notice and controls remove only explicitly selected profile data", async t => {
+    const legacy = `${valid}engagement_context:\n  preserve: "needed value"\n  remove: "not needed"\n`;
+    const { consumer, open } = await fixture(t, {
+        prepare: async ({ consumer }) => {
+            await fs.mkdir(path.join(consumer, ".github"));
+            await fs.writeFile(path.join(consumer, ".github/solution-profile.yaml"), legacy);
+        },
+    });
+    const panel = await open("cleanup-journey");
+    const address = new URL(panel.url);
+    const [appResponse, pageResponse] = await Promise.all([
+        fetch(`${address.origin}/app.js`), fetch(`${address.origin}/`),
+    ]);
+    assert.equal(appResponse.status, 200);
+    assert.equal(pageResponse.status, 200);
+    const [app, page] = await Promise.all([appResponse.text(), pageResponse.text()]);
+    const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => id);
+    const allNodes = new Set();
+    const handlers = new Map();
+    let activeElement;
+    const setConnected = (node, connected) => {
+        node.isConnected = connected;
+        node.children.forEach(child => setConnected(child, connected));
+    };
+    const matches = (node, selector) => selector.split(",").some(part => {
+        const query = part.trim();
+        const tag = query.match(/^[a-z]+/i)?.[0];
+        if (tag && node.tagName !== tag.toUpperCase()) return false;
+        if ([...query.matchAll(/\.([\w-]+)/g)].some(([, name]) => !node.classList.contains(name))) return false;
+        for (const [, name, expected] of query.matchAll(/\[([\w-]+)(?:=["']?([^"'\]]+)["']?)?\]/g)) {
+            const value = name.startsWith("data-")
+                ? node.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())]
+                : node.getAttribute(name);
+            if (value === undefined || (expected && String(value) !== expected)) return false;
+        }
+        if (query.includes(":checked") && !node.checked) return false;
+        if (query.includes(":disabled") && !node.disabled) return false;
+        return true;
+    });
+    const makeNode = tag => {
+        const attributes = new Map();
+        const classes = new Set();
+        const node = {
+            tagName: tag.toUpperCase(), dataset: {}, children: [], style: {}, isConnected: false,
+            disabled: false, value: "", checked: false, open: false, hidden: false,
+            scrollWidth: 0, clientWidth: 0, offsetWidth: 0,
+            classList: {
+                add: (...names) => names.forEach(name => classes.add(name)),
+                remove: (...names) => names.forEach(name => classes.delete(name)),
+                contains: name => classes.has(name),
+                toggle: (name, force = !classes.has(name)) => {
+                    if (force) classes.add(name); else classes.delete(name);
+                    return force;
+                },
+            },
+            get className() { return [...classes].join(" "); },
+            set className(value) { classes.clear(); value.split(/\s+/).filter(Boolean).forEach(name => classes.add(name)); },
+            get childElementCount() { return this.children.length; },
+            append(...children) {
+                for (const child of children) {
+                    child.parentNode = this;
+                    setConnected(child, this.isConnected);
+                    this.children.push(child);
+                }
+            },
+            replaceChildren(...children) {
+                this.children.forEach(child => { child.parentNode = undefined; setConnected(child, false); });
+                this.children = [];
+                this.append(...children);
+            },
+            addEventListener(type, handler) { handlers.set(`${this.id}:${type}`, handler); },
+            querySelectorAll(selector) {
+                const descendants = parent => parent.children.flatMap(child => [child, ...descendants(child)]);
+                return descendants(this).filter(child => child.isConnected && matches(child, selector));
+            },
+            querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
+            setAttribute(name, value) { attributes.set(name, String(value)); },
+            getAttribute(name) {
+                if (attributes.has(name)) return attributes.get(name);
+                if (name.startsWith("data-")) {
+                    return this.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
+                }
+                return this[name] === undefined ? undefined : String(this[name]);
+            },
+            focus() { activeElement = this; },
+            showModal() { this.open = true; },
+            close() { this.open = false; },
+            reset() {},
+        };
+        allNodes.add(node);
+        return node;
+    };
+    const nodes = Object.fromEntries(ids.map(id => [id, Object.assign(makeNode("div"), { id, isConnected: true })]));
+    const toolbar = makeNode("header");
+    toolbar.className = "toolbar-shell";
+    toolbar.isConnected = true;
+    const document = {
+        activeElement,
+        documentElement: { style: {} },
+        getElementById: id => nodes[id] ?? Object.assign(makeNode("div"), { id, isConnected: true }),
+        createElement: makeNode,
+        querySelector(selector) {
+            if (selector === ".toolbar-shell") return toolbar;
+            return [...allNodes].find(node => node.isConnected && matches(node, selector)) ?? null;
+        },
+        querySelectorAll: selector => [...allNodes].filter(node => node.isConnected && matches(node, selector)),
+        addEventListener() {},
+    };
+    const context = {
+        commands, unavailableReason, document, location: address,
+        sessionStorage: { getItem() { return null; }, setItem() {} },
+        window: { addEventListener() {} },
+        fetch: (url, options) => fetch(new URL(url, address), options),
+        AbortSignal,
+        ResizeObserver: class { observe() {} },
+        getComputedStyle: () => ({ columnGap: "0px" }),
+        requestAnimationFrame: () => 0,
+        cancelAnimationFrame() {},
+        confirm: () => false,
+    };
+    document.activeElement = nodes["review-unused-fields"];
+    const client = app.replace(/^import \{ commands, unavailableReason \} from "\.\/commands\.mjs";\s*/, "");
+    await runInNewContext(`(async () => { ${client}\n})()`, context);
+
+    assert.equal(nodes["cleanup-notice"].hidden, false);
+    assert.match(nodes["cleanup-notice-message"].textContent, /preserve anything you still need before selecting fields to remove/);
+    assert.doesNotMatch(nodes["cleanup-notice-message"].textContent, /not used by the plugin/);
+    assert.equal((await request(panel.url, "state")).fields.filter(field => field.outOfTemplate).length, 2);
+
+    const tabs = nodes.fields.querySelectorAll("[role=tab]");
+    const alternateTab = tabs.find(tab => tab.getAttribute("aria-selected") !== "true");
+    assert.ok(alternateTab, "fixture should expose multiple profile tabs");
+    handlers.get("fields:click")({ target: { closest: () => alternateTab } });
+    assert.ok(nodes.fields.querySelectorAll("[role=tab]").some(tab =>
+        tab.dataset.tab === alternateTab.dataset.tab && tab.getAttribute("aria-selected") === "true"));
+    nodes.search.value = "solution_context.solution_type";
+    handlers.get("search:input")();
+    assert.equal(nodes["cleanup-notice"].hidden, false);
+    assert.match(nodes["cleanup-notice-message"].textContent, /2 profile fields are outside the current template/);
+
+    nodes["review-unused-fields"].focus();
+    await handlers.get("review-unused-fields:click")();
+    assert.equal(nodes["cleanup-dialog"].open, true);
+    const checkboxes = nodes["cleanup-list"].querySelectorAll("input[type=checkbox]");
+    assert.equal(checkboxes.length, 2);
+    assert.equal(checkboxes.some(box => box.checked), false);
+    assert.equal(nodes["confirm-cleanup"].disabled, true);
+    assert.equal(nodes["confirm-cleanup"].textContent, "Remove 0 selected");
+
+    checkboxes.find(box => box.dataset.cleanupIndex === "1").checked = true;
+    handlers.get("cleanup-list:change")();
+    await handlers.get("cleanup-form:submit")({ preventDefault() {} });
+
+    assert.equal(nodes["cleanup-dialog"].open, false, nodes.error.textContent);
+    assert.equal(activeElement, nodes["review-unused-fields"]);
+    const updated = await request(panel.url, "state");
+    assert.equal(updated.text.includes('preserve: "needed value"'), true);
+    assert.equal(updated.text.includes('remove: "not needed"'), false);
+    assert.equal(updated.dirty, true);
+    assert.equal(nodes["cleanup-notice"].hidden, false);
+    assert.match(nodes["cleanup-notice-message"].textContent, /1 profile field is outside the current template/);
+    assert.equal(updated.fields.filter(field => field.outOfTemplate).length, 1);
+
+    nodes["review-unused-fields"].focus();
+    await handlers.get("review-unused-fields:click")();
+    const remaining = nodes["cleanup-list"].querySelectorAll("input[type=checkbox]");
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].checked, false);
+    remaining[0].checked = true;
+    handlers.get("cleanup-list:change")();
+    await handlers.get("cleanup-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["cleanup-notice"].hidden, true);
+    assert.equal((await request(panel.url, "state")).fields.filter(field => field.outOfTemplate).length, 0);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+});
 
 async function request(url, operation, input) {
     const address = new URL(url);

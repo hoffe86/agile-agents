@@ -1,7 +1,7 @@
 <!-- GENERATED-BY: scripts/generate-agents-md.ps1 -->
 # AGENTS.md — agile-agents
 
-> Generated from `solution-profile.yaml` on 2026-11-27.
+> Generated from `solution-profile.yaml` on 2026-12-10.
 > Do not edit by hand — use the `solution-profile-interview` skill's bundled generator
 > (this harness repository also provides `scripts/generate-agents-md.ps1` / `.sh` wrappers).
 
@@ -154,7 +154,7 @@ servers, grant service authorization, or bypass local/host restrictions.
 - **code-diff-review** (`agile-agents-core`) — Review a diff for general software quality in a fresh, read-only coding invocation.
 - **code-localisation** (`agile-agents-core`) — Locate the small set of code files relevant to a task in a large repository.
 - **code-review** (`agile-agents-core`) — Standalone whole-repository code audit — no diff, no pipeline.
-- **cost-budget** (`agile-agents-core`) — Gate dev-lead runs against the profile's token/AIU envelope using measured CLI usage.
+- **cost-budget** (`agile-agents-core`) — Gate dev-lead runs against the profile's AIU envelope using measured CLI usage.
 - **data-engineering-practices** (`agile-agents-core`) — The craft bar for moving and shaping data — data contracts, schema evolution, idempotent and replayable loads, partitioning, backfills, quality gates that fail loudly, lineage, orchestration hygien...
 - **data-science-practices** (`agile-agents-core`) — The craft bar for data work — question-before-method discipline, data quality and provenance, leakage and split hygiene, baselines, uncertainty, cohort fairness, reproducibility, and PII/synthetic-...
 - **deploy-verify** (`agile-agents-core`) — Opt-in deployed verification — push the feature branch, let the project's own CI/CD pipeline deploy pipeline + IaC + application to the first non-production environment, and report whether it actua...
@@ -180,8 +180,8 @@ _(none configured)_
 ## Cost & evaluation
 
 - **Evaluation harness**: see [`./eval/`](eval/)
-- **Cost envelope**: `cost_envelope` and `cost-budget` gate measured AIU/tokens.
-  USD is unmetered without a rate; model tiers are advisory, not runtime enforcement.
+- **Cost envelope**: `cost_envelope` and `cost-budget` gate measured AIU.
+  USD is unmetered; model tiers are advisory, not runtime enforcement.
 - **Run event log**: structured JSON events at
   `.copilot-runs/<run-id>/events.jsonl` — `run-event-log` defines the schema;
   only `dev-lead` emits events.

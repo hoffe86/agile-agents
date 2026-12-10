@@ -77,7 +77,7 @@ Put the `?` block last and keep it short. These are the fields no repo scan can 
 | `backlog.create_tasks`, `backlog.task_granularity` | how the team wants to work |
 | `compliance_security.data_classification`, `regulatory_scope`, `data_residency` | contractual / legal |
 | `operational.slo.*`, `on_call_contact` | agreed with the business |
-| `engagement_context.*` | commercial context |
+| `solution_context.*` | solution and delivery context |
 | `ai_copilot.*` | tenancy + governance policy |
 | `cost_envelope.tier` | budget owner's call |
 | `cost_envelope.model_tiers` | optional advisory model choices, not runtime policy |

@@ -31,10 +31,10 @@
         <mxCell id="warning" value="&lt;b&gt;Warning (exit 0)&lt;/b&gt;&lt;br&gt;Report actual usage and the cap.&lt;br&gt;Continue." style="rounded=1;whiteSpace=wrap;html=1;fontSize=15;fillColor=#fff1d0;strokeColor=#9a6700;fontColor=#1f2328;" vertex="1" parent="1">
           <mxGeometry x="390" y="430" width="285" height="82" as="geometry"/>
         </mxCell>
-        <mxCell id="normal" value="&lt;b&gt;Within budget (exit 0)&lt;/b&gt;&lt;br&gt;Record measured usage and continue." style="rounded=1;whiteSpace=wrap;html=1;fontSize=15;fillColor=#dafbe1;strokeColor=#1a7f37;fontColor=#1f2328;" vertex="1" parent="1">
+        <mxCell id="normal" value="&lt;b&gt;Exit 0 (no warning or breach)&lt;/b&gt;&lt;br&gt;Configured cap: within budget; no cap: report usage only." style="rounded=1;whiteSpace=wrap;html=1;fontSize=15;fillColor=#f6f8fa;strokeColor=#57606a;fontColor=#1f2328;" vertex="1" parent="1">
           <mxGeometry x="26" y="550" width="310" height="62" as="geometry"/>
         </mxCell>
-        <mxCell id="zero" value="With a zero cap, any positive usage is a breach. No USD rate means unmetered, not zero." style="text;whiteSpace=wrap;html=1;align=left;fontSize=14;fontColor=#424a53;" vertex="1" parent="1">
+        <mxCell id="zero" value="With a zero cap, any positive usage is a breach. USD is unmetered, not zero." style="text;whiteSpace=wrap;html=1;align=left;fontSize=14;fontColor=#424a53;" vertex="1" parent="1">
           <mxGeometry x="390" y="548" width="285" height="66" as="geometry"/>
         </mxCell>
         <mxCell id="window-edge" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#57606a;strokeWidth=2;" edge="1" parent="1" source="start" target="collect"><mxGeometry relative="1" as="geometry"/></mxCell>

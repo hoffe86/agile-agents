@@ -23,9 +23,8 @@ why" — answer that first.
 | **Run total** | | | **<in>/<out>** | **<aiu>** |
 
 Usage columns come from `collect-usage.py` (`by_phase`). Report `<n/a — telemetry
-unavailable>` across the row if it exited 3; never write `0` or a guess, and never write a
-USD figure unless `cost_envelope.usd_per_aiu` is set — an invented number here is worse
-than a blank, because it looks like a measurement.
+unavailable>` across the row if it exited 3; never write `0` or a guess, and never
+invent a USD figure: currency is not metered.
 
 ## What was delivered
 - <observable behaviours, mapped to the Definition of Done>

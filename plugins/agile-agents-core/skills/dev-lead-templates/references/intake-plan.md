@@ -69,7 +69,7 @@ in `.copilot-runs/<run-id>/events.jsonl`. Emit `run_start` via the loaded
 `run_id` in the session DB for all later cost collection, including resume.
 
 Read `solution-profile.yaml: cost_envelope`; record `max_aiu_per_run`,
-`max_aiu_per_phase`, `max_tokens_per_run` and per-phase overrides in the budget
+`max_aiu_per_phase` and per-phase overrides in the budget
 tracker. The loaded `cost-budget` skill supplies commands and cap resolution;
 the supervisor supplies the missing-envelope decision.
 

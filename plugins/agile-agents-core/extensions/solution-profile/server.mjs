@@ -29,7 +29,7 @@ export async function createStore(root, workspace) {
             typeof saved.exists !== "boolean" || !Number.isSafeInteger(saved.version) ||
             Buffer.byteLength(saved.text) > MAX_BYTES)
             throw new ProfileError("draft_invalid", `Invalid saved draft. Recover it from ${file} before reopening.`);
-        state = { ...state, ...saved };
+        state = { ...state, ...saved, template: initial.template, suggestions: initial.suggestions };
     } catch (error) {
         if (error.code !== "ENOENT") throw error;
     }
