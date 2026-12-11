@@ -73,6 +73,27 @@ class UsageTests(unittest.TestCase):
                                 timeout=20)
         return result.returncode, json.loads(result.stdout)
 
+    def emit_run_complete(self, run_id, runs_dir, payload):
+        env = os.environ.copy()
+        command = [
+            "bash", str(EVENT_EMITTER), "--run-id", run_id, "--agent", "dev-lead",
+            "--phase", "completion", "--event-type", "run_complete",
+            "--outcome", "success", "--payload-json", json.dumps(payload),
+        ]
+        cwd = None
+        if os.name == "nt":
+            env["COPILOT_RUNS_DIR"] = runs_dir.name
+            command = [
+                "bash", "-c",
+                'script="$(cygpath -u "$1")"; shift; exec bash "$script" "$@"',
+                "emit-event", *command[1:],
+            ]
+            cwd = self.directory
+        else:
+            env["COPILOT_RUNS_DIR"] = str(runs_dir)
+        return subprocess.run(command, capture_output=True, text=True, timeout=20,
+                              env=env, cwd=cwd)
+
     def test_phase_cap_is_not_run_cap(self):
         self.row(5000)
         self.row(5000, "10:15:00")
@@ -154,14 +175,9 @@ class UsageTests(unittest.TestCase):
         payload = {"cost_summary": {
             "status": "unmetered", "source": "collect-usage.py", "usage": usage_result,
         }}
-        env = os.environ.copy()
-        env["COPILOT_RUNS_DIR"] = str(runs_dir)
-        emitted = subprocess.run(
-            ["bash", str(EVENT_EMITTER), "--run-id", run_id, "--agent", "dev-lead",
-             "--phase", "completion", "--event-type", "run_complete",
-             "--outcome", "success", "--payload-json", json.dumps(payload)],
-            capture_output=True, text=True, timeout=20, env=env)
-        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+        emitted = self.emit_run_complete(run_id, runs_dir, payload)
+        self.assertEqual(emitted.returncode, 0,
+                         f"stdout: {emitted.stdout}\nstderr: {emitted.stderr}")
         event_path = runs_dir / run_id / "events.jsonl"
         event = json.loads(event_path.read_text(encoding="utf-8"))
         self.assertEqual(event["payload"]["cost_summary"]["usage"], usage_result)
@@ -182,14 +198,9 @@ class UsageTests(unittest.TestCase):
         payload = {"cost_summary": {
             "status": "measured", "source": "collect-usage.py", "usage": usage_result,
         }}
-        env = os.environ.copy()
-        env["COPILOT_RUNS_DIR"] = str(runs_dir)
-        emitted = subprocess.run(
-            ["bash", str(EVENT_EMITTER), "--run-id", run_id, "--agent", "dev-lead",
-             "--phase", "completion", "--event-type", "run_complete",
-             "--outcome", "success", "--payload-json", json.dumps(payload)],
-            capture_output=True, text=True, timeout=20, env=env)
-        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+        emitted = self.emit_run_complete(run_id, runs_dir, payload)
+        self.assertEqual(emitted.returncode, 0,
+                         f"stdout: {emitted.stdout}\nstderr: {emitted.stderr}")
         event_path = runs_dir / run_id / "events.jsonl"
         event = json.loads(event_path.read_text(encoding="utf-8"))
         self.assertEqual(event["payload"]["cost_summary"]["status"], "measured")
