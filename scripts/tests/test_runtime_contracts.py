@@ -3141,7 +3141,7 @@ class AdvisoryProfileTests(unittest.TestCase):
                          [{"name": "powershell"}, {"name": "python"}, {"name": "shell"},
                           {"name": "javascript"}])
         self.assertEqual(profile["tech_stack"]["frameworks"], ["docusaurus"])
-        self.assertEqual(profile["tech_stack"]["package_managers"], ["pip", "npm"])
+        self.assertEqual(profile["tech_stack"]["package_managers"], ["pip", "uv", "npm"])
         self.assertEqual(profile["tech_stack"]["test_discipline"], "test-after")
         self.assertEqual(profile["tech_stack"]["test_frameworks"],
                          ["unittest", "pytest", "node:test"])

@@ -135,12 +135,9 @@ team_communication:
     code_owners_required: false # true → CODEOWNERS approvals are blocking.
 
 # ─── solution_context ─────────────────────────────────────────────────────────
-# Solution context and applicable delivery or contractual metadata.
+# Solution context.
 solution_context:
   solution_type: ""             # internal | customer | open-source | partner
-  third_parties: []             # Other vendors / partners involved (free-text bullets).
-  contractual_constraints: []   # Constraints the agents must respect (NDAs, residency,
-                                # exclusivity, sub-processor lists) as free-text bullets.
 
 # ─── ai_copilot ───────────────────────────────────────────────────────────────
 ai_copilot:

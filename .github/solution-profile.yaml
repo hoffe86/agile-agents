@@ -55,7 +55,7 @@ tech_stack:
     - { name: "shell" }
     - { name: "javascript" }
   frameworks: ["docusaurus"]    # E.g. ["aspnetcore", "ef-core", "fastapi"]
-  package_managers: ["pip", "npm"] # E.g. ["nuget", "pip", "uv", "npm"]
+  package_managers: ["pip", "uv", "npm"] # E.g. ["nuget", "pip", "uv", "npm"]
   test_discipline: "test-after" # REQUIRED. tdd | bdd | test-after | none
   test_frameworks: ["unittest", "pytest", "node:test"] # E.g. ["xunit", "fluentassertions"], ["pytest", "pytest-cov"]
   coverage_threshold: null      # Integer percent (e.g. 80) or null if not enforced.
@@ -148,12 +148,9 @@ team_communication:
     code_owners_required: false # true → CODEOWNERS approvals are blocking.
 
 # ─── solution_context ─────────────────────────────────────────────────────────
-# Solution context and applicable delivery or contractual metadata.
+# Solution context.
 solution_context:
   solution_type: "open-source" # internal | customer | open-source | partner
-  third_parties: []             # Other vendors / partners involved (free-text bullets).
-  contractual_constraints: []   # Constraints the agents must respect (NDAs, residency,
-                                # exclusivity, sub-processor lists) as free-text bullets.
 
 # ─── ai_copilot ───────────────────────────────────────────────────────────────
 ai_copilot:
@@ -199,8 +196,8 @@ quality_gates:
     coverage_threshold_percent: 0      # 0 → coverage gate disabled. Otherwise hard floor (e.g. 80).
     mutation_score_threshold_percent: 0  # 0 → mutation gate disabled (Stryker / mutmut etc.).
     # Empty enabled commands fail configuration; disabled checks remain visible skips.
-    # Run at repo root with eval/deepeval/requirements.lock.txt hash-installed in the active
-    # Python environment and pwsh available. The helper propagates every failure.
+    # Run at repo root with the uv-locked Python environment and pwsh available.
+    # The helper propagates every failure.
     lint:
       command: "python scripts/run-repo-checks.py lint"
       enabled: true

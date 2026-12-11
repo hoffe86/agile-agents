@@ -4,7 +4,7 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import {
     PROFILE, MAX_BYTES, ProfileError, digest, describeFields, diffText,
-    addApprovedModel, addPrimaryLanguage, addTemplateField, editField, removeOutOfTemplate, setCommand, loadProfile, saveProfile, validateProfile,
+    addApprovedModel, addPrimaryLanguage, addStringItems, addTemplateField, editField, editStringItems, removeOutOfTemplate, setCommand, loadProfile, saveProfile, validateProfile,
 } from "./profile.mjs";
 import { regenerate } from "./regenerate.mjs";
 import { normalizePreferences } from "./commands.mjs";
@@ -14,6 +14,7 @@ const assets = new Map([
     ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
     ["/style.css", ["style.css", "text/css; charset=utf-8"]],
     ["/commands.mjs", ["commands.mjs", "text/javascript; charset=utf-8"]],
+    ["/choice-control.mjs", ["choice-control.mjs", "text/javascript; charset=utf-8"]],
 ]);
 
 export async function createStore(root, workspace) {
@@ -98,6 +99,8 @@ export async function createStore(root, workspace) {
                 if (operation === "edit") next.text = editField(state.text, input.keys, input.value);
                 else if (operation === "add-language") next.text = addPrimaryLanguage(state.text, input.language);
                 else if (operation === "add-model") next.text = addApprovedModel(state.text, input.model);
+                else if (operation === "add-items") next.text = addStringItems(state.text, input.keys, input.items);
+                else if (operation === "edit-items") next.text = editStringItems(state.text, input.keys, input.removedIndices, input.items);
                 else if (operation === "set-command") next.text = setCommand(state.text, input.keys, input.command);
                 else if (operation === "add-field") next.text = addTemplateField(state.text, state.template, input.keys);
                 else if (operation === "remove-fields") next.text = removeOutOfTemplate(state.text, state.template, input.keys);
@@ -214,7 +217,7 @@ export async function startServer(storeSource, { listModels } = {}) {
                 json(200, await store.savePreferences(await body(req)));
             }
             else if (req.method === "GET" && url.pathname === "/api/disk") json(200, await store.disk());
-            else if (req.method === "POST" && /^\/api\/(edit|add-language|add-model|set-command|add-field|remove-fields|draft|reload|save)$/.test(url.pathname)) {
+            else if (req.method === "POST" && /^\/api\/(edit|add-language|add-model|add-items|edit-items|set-command|add-field|remove-fields|draft|reload|save)$/.test(url.pathname)) {
                 if (req.headers["content-type"] !== "application/json")
                     throw new ProfileError("invalid_content_type", "Expected application/json.", 415);
                 json(200, await store.mutate(url.pathname.slice(5), await body(req)));

@@ -98,21 +98,13 @@ jobs:
           echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/actionlint/actionlint" -version
 
-      - name: Install the pinned evaluation lock and Copilot CLI
-        run: |
-          python -m venv "$RUNNER_TEMP/eval-venv"
-          echo "$RUNNER_TEMP/eval-venv/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/eval-venv/bin/python" -m pip --isolated install --require-hashes \
-            --only-binary=:all: --requirement eval/deepeval/requirements.lock.txt
-          npm install --global "@github/copilot@${COPILOT_CLI_VERSION}"
+      - name: Install locked evaluation environment
+        uses: ./.github/actions/setup-eval
+        with:
+          profile: ${{ (inputs.task == 'task-02' || startsWith(inputs.task, 'task-02-')) && 'task02' || 'eval' }}
 
-      - name: Install task 02 Python tools
-        run: &install-task02-tools |
-          if [[ "$TASK" == task-02 || "$TASK" == task-02-* ]]; then
-            python -m pip --isolated install --require-hashes --only-binary=:all: \
-              --requirement eval/pipeline/custom-eval/requirements-task02.lock.txt
-            python -m pip check
-          fi
+      - name: Install Copilot CLI
+        run: npm install --global "@github/copilot@${COPILOT_CLI_VERSION}"
 
       - name: Phase 1 - run dev-lead up to the plan gate
         id: phase1
@@ -198,12 +190,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install the pinned evaluation lock
-        run: |
-          python -m venv "$RUNNER_TEMP/eval-venv"
-          echo "$RUNNER_TEMP/eval-venv/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/eval-venv/bin/python" -m pip --isolated install --require-hashes \
-            --only-binary=:all: --requirement eval/deepeval/requirements.lock.txt
+      - name: Install locked evaluation environment
+        uses: ./.github/actions/setup-eval
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -293,16 +281,13 @@ jobs:
       - name: Install actionlint
         run: *install-actionlint
 
-      - name: Install the pinned evaluation lock and Copilot CLI
-        run: |
-          python -m venv "$RUNNER_TEMP/eval-venv"
-          echo "$RUNNER_TEMP/eval-venv/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/eval-venv/bin/python" -m pip --isolated install --require-hashes \
-            --only-binary=:all: --requirement eval/deepeval/requirements.lock.txt
-          npm install --global "@github/copilot@${COPILOT_CLI_VERSION}"
+      - name: Install locked evaluation environment
+        uses: ./.github/actions/setup-eval
+        with:
+          profile: ${{ (inputs.task == 'task-02' || startsWith(inputs.task, 'task-02-')) && 'task02' || 'eval' }}
 
-      - name: Install task 02 Python tools
-        run: *install-task02-tools
+      - name: Install Copilot CLI
+        run: npm install --global "@github/copilot@${COPILOT_CLI_VERSION}"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -362,14 +347,11 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install the pinned evaluation lock
-        run: |
-          python -m venv "$RUNNER_TEMP/eval-venv"
-          echo "$RUNNER_TEMP/eval-venv/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/eval-venv/bin/python" -m pip --isolated install --require-hashes \
-            --only-binary=:all: --requirement eval/deepeval/requirements.lock.txt
-          "$RUNNER_TEMP/eval-venv/bin/python" -m pip check
-          "$RUNNER_TEMP/eval-venv/bin/python" eval/deepeval/check_environment.py
+      - name: Install locked evaluation environment
+        uses: ./.github/actions/setup-eval
+
+      - name: Require real DeepEval and its deterministic contract
+        run: python eval/deepeval/check_environment.py
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

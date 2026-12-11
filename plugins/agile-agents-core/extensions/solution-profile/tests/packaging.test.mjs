@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commands, unavailableReason } from "../commands.mjs";
+import { createChoiceControl } from "../choice-control.mjs";
 
 // Only the host SDK boundary is replaced; copied plugin code, YAML and generators run unchanged.
 const sdk = `data:text/javascript,${encodeURIComponent(`
@@ -91,8 +92,9 @@ async function fixture(t, { restore = false, prepare } = {}) {
     };
 }
 
-test("the installed cleanup notice and controls remove only explicitly selected profile data", async t => {
-    const legacy = `${valid}engagement_context:\n  preserve: "needed value"\n  remove: "not needed"\n`;
+test("the installed client edits items and removes only selected obsolete profile data", async t => {
+    const legacy = `${valid.replace("primary_languages:", "frameworks: [one, two], primary_languages:")
+        .replace("project_name: consumer", 'project_name: consumer, codename: ""')}engagement_context:\n  preserve: "needed value"\n  remove: "not needed"\n`;
     const { consumer, open } = await fixture(t, {
         prepare: async ({ consumer }) => {
             await fs.mkdir(path.join(consumer, ".github"));
@@ -101,11 +103,13 @@ test("the installed cleanup notice and controls remove only explicitly selected 
     });
     const panel = await open("cleanup-journey");
     const address = new URL(panel.url);
-    const [appResponse, pageResponse] = await Promise.all([
+    const [appResponse, pageResponse, choiceResponse] = await Promise.all([
         fetch(`${address.origin}/app.js`), fetch(`${address.origin}/`),
+        fetch(`${address.origin}/choice-control.mjs`),
     ]);
     assert.equal(appResponse.status, 200);
     assert.equal(pageResponse.status, 200);
+    assert.equal(choiceResponse.status, 200);
     const [app, page] = await Promise.all([appResponse.text(), pageResponse.text()]);
     const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => id);
     const allNodes = new Set();
@@ -134,7 +138,7 @@ test("the installed cleanup notice and controls remove only explicitly selected 
         const attributes = new Map();
         const classes = new Set();
         const node = {
-            tagName: tag.toUpperCase(), dataset: {}, children: [], style: {}, isConnected: false,
+            tagName: tag.toUpperCase(), dataset: {}, children: [], style: {}, events: {}, isConnected: false,
             disabled: false, value: "", checked: false, open: false, hidden: false,
             scrollWidth: 0, clientWidth: 0, offsetWidth: 0,
             classList: {
@@ -161,7 +165,7 @@ test("the installed cleanup notice and controls remove only explicitly selected 
                 this.children = [];
                 this.append(...children);
             },
-            addEventListener(type, handler) { handlers.set(`${this.id}:${type}`, handler); },
+            addEventListener(type, handler) { this.events[type] = handler; handlers.set(`${this.id}:${type}`, handler); },
             querySelectorAll(selector) {
                 const descendants = parent => parent.children.flatMap(child => [child, ...descendants(child)]);
                 return descendants(this).filter(child => child.isConnected && matches(child, selector));
@@ -200,11 +204,12 @@ test("the installed cleanup notice and controls remove only explicitly selected 
         addEventListener() {},
     };
     const context = {
-        commands, unavailableReason, document, location: address,
+        commands, unavailableReason, createChoiceControl, document, location: address,
         sessionStorage: { getItem() { return null; }, setItem() {} },
         window: { addEventListener() {} },
         fetch: (url, options) => fetch(new URL(url, address), options),
         AbortSignal,
+        CSS: { escape: value => value },
         ResizeObserver: class { observe() {} },
         getComputedStyle: () => ({ columnGap: "0px" }),
         requestAnimationFrame: () => 0,
@@ -212,7 +217,8 @@ test("the installed cleanup notice and controls remove only explicitly selected 
         confirm: () => false,
     };
     document.activeElement = nodes["review-unused-fields"];
-    const client = app.replace(/^import \{ commands, unavailableReason \} from "\.\/commands\.mjs";\s*/, "");
+    const client = app.replace(/^import \{ commands, unavailableReason \} from "\.\/commands\.mjs";\s*/, "")
+        .replace(/^import \{ createChoiceControl \} from "\.\/choice-control\.mjs";\s*/, "");
     await runInNewContext(`(async () => { ${client}\n})()`, context);
 
     assert.equal(nodes["cleanup-notice"].hidden, false);
@@ -264,6 +270,58 @@ test("the installed cleanup notice and controls remove only explicitly selected 
     await handlers.get("cleanup-form:submit")({ preventDefault() {} });
     assert.equal(nodes["cleanup-notice"].hidden, true);
     assert.equal((await request(panel.url, "state")).fields.filter(field => field.outOfTemplate).length, 0);
+
+    nodes.search.value = "tech_stack.frameworks";
+    handlers.get("search:input")();
+    const fieldHead = nodes.fields.querySelector(".field-head");
+    assert.equal(fieldHead.children[0].tagName, "LABEL");
+    assert.match(fieldHead.querySelector(".help-tip").textContent, /Application frameworks used by the solution/);
+    const status = fieldHead.querySelector(".status-badge");
+    const statusTip = fieldHead.querySelector(".status-tip");
+    assert.equal(status.textContent, "Existing profile");
+    assert.equal(status.tabIndex, 0);
+    assert.equal(status.getAttribute("aria-describedby"), statusTip.id);
+    assert.match(statusTip.textContent, /existing profile.*not changed/i);
+    assert.equal(statusTip.getAttribute("role"), "tooltip");
+    status.events.keydown({ key: "Escape", stopPropagation() {} });
+    assert.equal(fieldHead.classList.contains("tip-dismissed"), true);
+    status.events.blur();
+    assert.equal(fieldHead.classList.contains("tip-dismissed"), false);
+    nodes.fields.querySelector(".add-items").events.click();
+    assert.equal(nodes["items-dialog"].open, true);
+    let tags = nodes["items-list"].querySelectorAll("button");
+    assert.deepEqual(tags.map(tag => tag.textContent), ["one ×", "two ×"]);
+    tags[0].events.click();
+    assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["one", "two"]);
+    nodes["item-input"].value = "two";
+    handlers.get("add-item:click")();
+    assert.match(nodes["items-error"].textContent, /already in the list/);
+    await handlers.get("items-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["items-dialog"].open, true);
+    assert.match(nodes["items-error"].textContent, /Add the typed item/);
+    nodes["item-input"].value = "three";
+    handlers.get("add-item:click")();
+    tags = nodes["items-list"].querySelectorAll("button");
+    assert.deepEqual(tags.map(tag => tag.textContent), ["two ×", "three ×"]);
+    await handlers.get("items-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["items-dialog"].open, false, nodes["items-error"].textContent);
+    assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["two", "three"]);
+    assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Edited");
+    assert.match(nodes.fields.querySelector(".status-tip").textContent, /differs from the original/i);
+
+    nodes.fields.querySelector(".add-items").events.click();
+    nodes["items-list"].querySelectorAll("button")[0].events.click();
+    handlers.get("cancel-items:click")();
+    assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["two", "three"]);
+
+    nodes.search.value = "identity.codename";
+    handlers.get("search:input")();
+    assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Unknown");
+    assert.match(nodes.fields.querySelector(".status-tip").textContent, /empty or has not been provided/);
+    nodes.search.value = "tech_stack.coverage_threshold";
+    handlers.get("search:input")();
+    assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Not in profile");
+    assert.match(nodes.fields.querySelector(".status-tip").textContent, /not present in the current draft/);
     assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
 });
 

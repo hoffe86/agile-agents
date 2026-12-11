@@ -59,6 +59,14 @@ checks and the exact diff; the profile is written only after errors are resolved
 and that exact draft is approved there. **Review changes** shows the same diff
 without approving it.
 
+Commit convention, data classification, observability stack, CI/CD platform,
+release strategy and deployment method, and documentation platform, framework,
+diagram convention and ADR format offer suggested values or a custom value. Text
+lists appear as tags with a **+** dialog for adding and removing items in the draft;
+structured lists remain editable in YAML. Code localisation offers its supported
+backend choices.
+Field help explains the setting and lists available or suggested choices.
+
 For primary languages, the **+** button at the end of the tag list opens a dialog with recommendations and
 a custom-name option. An optional version is stored as text. Confirming appends
 a correctly formatted language entry to the session draft without replacing

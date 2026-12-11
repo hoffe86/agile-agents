@@ -163,6 +163,29 @@
       </div>
     </form>
   </dialog>
+  <dialog id="items-dialog" aria-labelledby="items-title" aria-describedby="items-description">
+    <form id="items-form">
+      <div class="dialog-heading">
+        <h2 id="items-title">Edit items</h2>
+        <button id="close-items" type="button" aria-label="Close items dialog">Close</button>
+      </div>
+      <p class="muted" id="items-description"><span id="items-path" class="path"></span>Select an item to remove it. Use + to add an item.</p>
+      <fieldset class="command-args">
+        <legend>Items</legend>
+        <ul id="items-list" class="tags"></ul>
+        <label for="item-input">New item</label>
+        <div class="item-add-row">
+          <input id="item-input" type="text" autocomplete="off">
+          <button id="add-item" type="button" aria-label="Add item">+</button>
+        </div>
+      </fieldset>
+      <p id="items-error" class="field-error" role="alert" tabindex="-1" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancel-items" type="button">Cancel</button>
+        <button type="submit" class="primary">Apply to draft</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="command-editor" aria-labelledby="command-editor-title" aria-describedby="command-editor-description">
     <form id="command-form">
       <div class="dialog-heading">

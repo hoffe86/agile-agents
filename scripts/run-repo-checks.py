@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Compose this repository's offline test-bar commands without shell chaining.
 
-Run from the repository root with the Python environment containing
-eval/deepeval/requirements.lock.txt installed with --require-hashes (see its README).
+Run from the repository root with the uv-locked Python environment (see eval/deepeval/README.md).
 Every child uses that same interpreter; CPython 3.11 developer checks remain valid.
 """
 from __future__ import annotations

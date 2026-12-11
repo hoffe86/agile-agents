@@ -144,8 +144,8 @@ branch to evaluate when starting the run:
 
 The agent jobs install .NET 10 for C# tasks, task-02-only hash-locked Python tools, and
 checksum-verified `actionlint` for task 06; `kubectl`, `az` and Docker come with the runner
-image. Task 02 layers `requirements-task02.lock.txt` on the evaluation environment and runs
-`pip check`; approver/scorer jobs retain the evaluation lock alone. Missing local tools leave
+image. Task 02 adds the `task02` group from `uv.lock` to the evaluation environment and runs
+`pip check`; approver/scorer jobs retain the evaluation dependencies alone. Missing local tools leave
 their criteria `UNVERIFIED`. The pinned actionlint 1.7.12 predates `copilot-requests`;
 when checking this workflow, suppress only its unknown-scope diagnostic:
 
@@ -271,9 +271,8 @@ in which case the judge grades the remaining clause (with `--judge none` it stay
 `UNVERIFIED`). Command output is also shown to the judge as untrusted evidence. Declared
 checks with no matching `checks.json` leave their criteria `UNVERIFIED`; rerun
 `--phase verify`. Checks run only for runs that reached `complete` or `gate_skipped`.
-`{python}` is the verifier's interpreter. For task 02, install
-`requirements-task02.lock.txt` with `--require-hashes --only-binary=:all:` into an isolated
-evaluation environment, then verify using that interpreter.
+`{python}` is the verifier's interpreter. For task 02, run `uv sync --locked --no-build
+--group task02` and verify using the resulting environment's interpreter.
 The judge can grade a completed final response when it is the requested deliverable, but
 its claims are not proof of changes or test results. A pending plan is not a final answer.
 Responses over 120,000 characters leave model-judged criteria `UNVERIFIED` without a model

@@ -95,12 +95,18 @@ dialog::backdrop { background: #0008; }
 .command-readonly.empty { color: var(--muted); font-style: italic; font-family: inherit; }
 #command-editor { width: min(640px, calc(100% - 32px)); }
 #command-editor-path { display: block; margin-bottom: 6px; }
+#items-path { display: block; margin-bottom: 6px; }
 .command-args { margin: 16px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
 .command-args legend { font-weight: 600; padding: 0 4px; }
 #command-args { list-style: none; margin: 0 0 8px; padding: 0; }
 #command-args li { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 #command-args li input { flex: 1; min-width: 0; margin-top: 0; }
 #command-args li button { flex-shrink: 0; min-width: 44px; min-height: 44px; }
+#items-list { margin: 0 0 12px; }
+.item-tag { min-height: 44px; cursor: pointer; }
+.item-add-row { display: flex; align-items: center; gap: 8px; }
+.item-add-row input { flex: 1; min-width: 0; }
+.item-add-row button { min-width: 44px; font-size: 18px; }
 .preview-label { margin: 16px 0 6px; font-weight: 600; }
 #command-preview {
   display: block; padding: 10px; border: 1px solid var(--border); border-radius: 6px;
@@ -136,6 +142,13 @@ html { scroll-padding-top: 180px; }
 input:not([type="checkbox"]), select, textarea {
   display: block; width: 100%; min-height: 44px; margin-top: 6px; padding: 9px 10px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--fg);
+}
+.choice-select, input.choice-input { height: 44px; line-height: normal; }
+.choice-select {
+  appearance: none; padding-right: 32px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--fg) 50%), linear-gradient(135deg, var(--fg) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px; background-repeat: no-repeat;
 }
 textarea { resize: vertical; font-size: 13px; line-height: 1.6; tab-size: 2; }
 input[type="checkbox"] { width: 20px; height: 20px; margin: 0 8px 0 0; vertical-align: middle; }
@@ -197,10 +210,13 @@ input[type="checkbox"] { width: 20px; height: 20px; margin: 0 8px 0 0; vertical-
   font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
   color: var(--surface); background: var(--fg); border-radius: 6px; box-shadow: 0 4px 12px #0003;
 }
-.help-button:hover + .help-tip, .help-tip:hover, .help-button:focus + .help-tip { display: block; }
+.help-button:hover + .help-tip, .help-tip:hover, .help-button:focus + .help-tip,
+.status-badge:hover + .status-tip, .status-badge:focus + .status-tip { display: block; }
 .field-head.tip-dismissed > .help-tip { display: none; }
 .field .path { font: 12px var(--font-mono, monospace); color: var(--muted); display: block; margin-top: 4px; overflow-wrap: anywhere; }
-.field .badge { display: inline-block; margin-top: 6px; }
+.field-head .badge { margin-left: auto; flex-shrink: 0; }
+.status-badge { cursor: pointer; }
+.status-tip { left: auto; right: 0; }
 .hint { font-size: 12px; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .field-error { color: var(--danger); font-size: 13px; margin: 6px 0; }
 .invalid input, .invalid textarea, .invalid select { border-color: var(--danger); }

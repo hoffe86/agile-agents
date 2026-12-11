@@ -1,4 +1,5 @@
 import { commands, unavailableReason } from "./commands.mjs";
+import { createChoiceControl } from "./choice-control.mjs";
 
 const $ = id => document.getElementById(id);
 // Keep the host's canvas URL stable; fragments are excluded from HTTP requests and referrers.
@@ -17,6 +18,13 @@ const OVERVIEW_GROUPS = [
     { title: "Context", keys: ["solution_context.solution_type", "identity.customer", "identity.business_unit"] },
     { title: "Repository", keys: ["identity.repo_url", "identity.default_branch"] },
 ];
+const STATUS_DESCRIPTIONS = {
+    "Existing profile": "This value comes from the existing profile and has not changed in the draft.",
+    "Template default": "This value comes from the starting template, not an existing profile.",
+    "Edited": "This value differs from the original profile or starting template.",
+    "Unknown": "This value is empty or has not been provided.",
+    "Not in profile": "This field is not present in the current draft.",
+};
 let currentView = "form";
 let pinned = [];
 let preferencesBusy = false;
@@ -24,6 +32,10 @@ let commandOpener;
 let languageOpener;
 let modelOpener;
 let modelRequest = 0;
+let itemsField;
+let itemsOpener;
+let itemsVersion;
+let itemEntries = [];
 let commandField;
 let commandEditorOpener;
 
@@ -87,7 +99,7 @@ function saveState() {
 
 async function act(operation, data = {}) {
     if (busy) return;
-    if (yamlChanged && ["edit", "add-language", "add-model", "set-command", "add-field", "remove-fields"].includes(operation)) {
+    if (yamlChanged && ["edit", "add-language", "add-model", "add-items", "edit-items", "set-command", "add-field", "remove-fields"].includes(operation)) {
         error("Apply your YAML edits to the draft before changing structured fields.");
         return false;
     }
@@ -427,18 +439,19 @@ async function runCommand(id) {
 function fieldTags(field, id) {
     const items = field.items;
     const models = field.key === "ai_copilot.approved_models";
+    const languages = field.key === "tech_stack.primary_languages";
     const list = element("ul", undefined, "tags");
     list.setAttribute("aria-labelledby", `${id}-label`);
-    if (!items.length) list.append(element("li", models ? "No approved models yet." : "No languages yet.", "muted"));
+    if (!items.length) list.append(element("li", models ? "No approved models yet." : languages ? "No languages yet." : "No items yet.", "muted"));
     items.forEach((item, index) => {
         const entry = item && typeof item === "object" ? item : { name: item };
-        const name = models ? (typeof item === "string" ? item : JSON.stringify(item))
+        const name = models || !languages ? (typeof item === "string" ? item : JSON.stringify(item))
             : typeof entry.name === "string" && entry.name.trim() ? entry.name : "(unnamed)";
         const li = document.createElement("li");
-        const tag = element("span", name + (!models && entry.version ? ` ${entry.version}` : ""), "tag");
+        const tag = element("span", name + (languages && entry.version ? ` ${entry.version}` : ""), "tag");
         tag.tabIndex = 0;
-        if (models) {
-            tag.title = `Model ID: ${name}`;
+        if (!languages) {
+            tag.title = models ? `Model ID: ${name}` : name;
             li.append(tag);
             list.append(li);
             return;
@@ -458,20 +471,22 @@ function fieldTags(field, id) {
         li.append(tag, tip);
         list.append(li);
     });
-    if (field.kind !== "missing") list.append(addTagButton(models));
+    if (field.kind !== "missing") list.append(addTagButton(field));
     return list;
 }
 
-function addTagButton(models) {
-    const add = element("button", "+", models ? "tag-add add-model" : "tag-add add-language");
+function addTagButton(field) {
+    const models = field.key === "ai_copilot.approved_models";
+    const languages = field.key === "tech_stack.primary_languages";
+    const add = element("button", "+", models ? "tag-add add-model" : languages ? "tag-add add-language" : "tag-add add-items");
     add.type = "button";
-    add.title = models ? "Add model" : "Add language";
+    add.title = models ? "Add model" : languages ? "Add language" : "Edit items";
     add.setAttribute("aria-label", add.title);
     add.setAttribute("aria-haspopup", "dialog");
     if (models) {
         add.dataset.addModel = "";
         add.addEventListener("click", () => openModel(add));
-    } else {
+    } else if (languages) {
         add.dataset.addLanguage = "";
         add.addEventListener("click", () => {
             if (yamlChanged) {
@@ -485,10 +500,72 @@ function addTagButton(models) {
             $("language-dialog").showModal();
             $("language-choice").focus();
         });
+    } else {
+        add.dataset.addItems = field.key;
+        add.addEventListener("click", () => openItems(field, add));
     }
     const li = document.createElement("li");
     li.append(add);
     return li;
+}
+
+function renderItems() {
+    const list = $("items-list");
+    list.replaceChildren();
+    itemEntries.forEach((entry, index) => {
+        const li = document.createElement("li");
+        const remove = element("button", `${entry.value} ×`, "tag item-tag");
+        remove.type = "button";
+        remove.setAttribute("aria-label", `Remove ${entry.value}`);
+        remove.addEventListener("click", () => {
+            itemEntries.splice(index, 1);
+            renderItems();
+            (list.querySelectorAll("button")[Math.min(index, itemEntries.length - 1)] || $("item-input")).focus();
+        });
+        li.append(remove);
+        list.append(li);
+    });
+}
+
+function addItem() {
+    const input = $("item-input");
+    const value = input.value.trim();
+    if (!value || /[\x00-\x1f\x7f]/.test(input.value)) {
+        $("items-error").textContent = "Enter a nonempty, single-line item.";
+    } else if (itemEntries.some(entry => entry.value === value)) {
+        $("items-error").textContent = "This item is already in the list.";
+    } else {
+        itemEntries.push({ value });
+        input.value = "";
+        $("items-error").hidden = true;
+        renderItems();
+        input.focus();
+        return;
+    }
+    $("items-error").hidden = false;
+    input.focus();
+}
+
+function openItems(field, opener) {
+    if (yamlChanged) { error("Apply your YAML edits to the draft before editing items."); return; }
+    itemsField = field;
+    itemsOpener = opener;
+    itemsVersion = state.version;
+    itemEntries = field.items.map((value, index) => ({ value, index }));
+    $("items-path").textContent = field.key;
+    $("item-input").value = "";
+    $("items-error").hidden = true;
+    renderItems();
+    saveState();
+    $("items-dialog").showModal();
+    $("item-input").focus();
+}
+
+function closeItems() {
+    $("items-dialog").close();
+    const opener = itemsOpener?.isConnected ? itemsOpener
+        : document.querySelector(`[data-add-items="${CSS.escape(itemsField?.key ?? "")}"]`);
+    if (opener && !opener.disabled) opener.focus();
 }
 
 function fieldControl(field) {
@@ -501,8 +578,9 @@ function fieldControl(field) {
     label.id = `${id}-label`;
     const head = element("div", undefined, "field-head");
     head.append(label);
-    wrapper.append(head, element("span", field.key, "path"), element("span", field.origin, "badge"));
+    wrapper.append(head, element("span", field.key, "path"));
     let control;
+    let customChoice;
     const readOnlyCommand = field.command && field.kind !== "missing";
     if (readOnlyCommand) {
         control = document.createElement("output");
@@ -513,6 +591,13 @@ function fieldControl(field) {
             : "Not set";
         control.classList.toggle("empty", !(argv.length && argv[0]));
         control.title = control.textContent;
+    } else if (field.allowCustom && field.kind === "string") {
+        customChoice = createChoiceControl({
+            document, id, label: field.key.split(".").at(-1).replaceAll("_", " "),
+            value: field.value, choices: field.choices,
+            onChange: value => act("edit", { keys: field.keys, value }),
+        });
+        control = customChoice.select;
     } else if (field.choices || field.kind === "boolean") {
         control = document.createElement("select");
         const choices = field.choices ? ["", ...field.choices] : ["true", "false"];
@@ -543,7 +628,7 @@ function fieldControl(field) {
         control.dataset.missing = String(field.kind === "missing");
         control.setAttribute("aria-describedby", problems.length ? `${id}-hint ${id}-error` : `${id}-hint`);
         if (problems.length) control.setAttribute("aria-invalid", "true");
-        control.addEventListener("change", async () => {
+        if (!customChoice) control.addEventListener("change", async () => {
             try {
                 const value = field.kind === "boolean" ? control.value === "true"
                     : field.kind === "number" ? (control.value.trim() ? Number(control.value) : null)
@@ -555,7 +640,9 @@ function fieldControl(field) {
     const hint = element("p", field.hint + (readOnlyCommand ? "\nRead-only here: use the command editor, or the YAML editor for advanced changes."
         : control.tagName === "UL" ? (field.key === "ai_copilot.approved_models"
             ? "\nModel IDs are a policy record, not runtime selection or enforcement. Edit or remove entries in the YAML editor."
-            : "\nHover or focus a tag for its details; edit or remove entries in the YAML editor.")
+            : field.key === "tech_stack.primary_languages"
+                ? "\nHover or focus a tag for its details; edit or remove entries in the YAML editor."
+                : "\nUse the items dialog to add or remove entries.")
         : field.kind === "yaml" ? "\nYAML fragment: keep comments you want to retain."
         : field.kind === "nullable" ? "\nUse null or a JSON scalar (quote text)." : ""), "help-tip");
     hint.id = `${id}-hint`;
@@ -589,8 +676,23 @@ function fieldControl(field) {
         errorButton.addEventListener("blur", () => head.classList.remove("tip-dismissed"));
         head.append(errorButton, errorTip);
     }
-    head.append(help, hint);
+    const status = element("span", field.origin, "badge status-badge");
+    const statusTip = element("span", STATUS_DESCRIPTIONS[field.origin], "help-tip status-tip");
+    status.tabIndex = 0;
+    statusTip.id = `${id}-status`;
+    statusTip.setAttribute("role", "tooltip");
+    status.setAttribute("aria-describedby", statusTip.id);
+    status.addEventListener("keydown", event => {
+        if (event.key === "Escape") { head.classList.add("tip-dismissed"); event.stopPropagation(); }
+    });
+    status.addEventListener("blur", () => head.classList.remove("tip-dismissed"));
+    head.append(help, hint, status, statusTip);
     wrapper.append(control);
+    if (customChoice) {
+        customChoice.input.setAttribute("aria-describedby", problems.length ? `${id}-hint ${id}-error` : `${id}-hint`);
+        if (problems.length) customChoice.input.setAttribute("aria-invalid", "true");
+        wrapper.append(customChoice.custom);
+    }
     if (field.kind === "missing" && "templateDefault" in field) {
         const add = element("button", "Add with template default", "add-field");
         add.type = "button";
@@ -908,6 +1010,34 @@ $("language-form").addEventListener("submit", async e => {
         $("language-error").focus();
     }
 });
+$("add-item").addEventListener("click", addItem);
+$("item-input").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); addItem(); }
+});
+$("items-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (busy) return;
+    $("items-error").hidden = true;
+    if ($("item-input").value.trim()) {
+        $("items-error").textContent = "Add the typed item with + before applying.";
+        $("items-error").hidden = false;
+        $("item-input").focus();
+        return;
+    }
+    const kept = new Set(itemEntries.map(entry => entry.index));
+    const removedIndices = itemsField.items.map((_, index) => index).filter(index => !kept.has(index));
+    const items = itemEntries.filter(entry => entry.index === undefined).map(entry => entry.value);
+    if (!removedIndices.length && !items.length) { closeItems(); return; }
+    if (await act("edit-items", { keys: itemsField.keys, removedIndices, items, version: itemsVersion })) closeItems();
+    else {
+        $("items-error").textContent = $("error").textContent;
+        $("items-error").hidden = false;
+        $("items-error").focus();
+    }
+});
+$("close-items").addEventListener("click", closeItems);
+$("cancel-items").addEventListener("click", closeItems);
+$("items-dialog").addEventListener("cancel", e => { e.preventDefault(); if (!busy) closeItems(); });
 $("command-executable").addEventListener("input", renderCommandPreview);
 $("add-command-arg").addEventListener("click", () => {
     const row = argumentRow();

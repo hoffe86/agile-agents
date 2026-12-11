@@ -61,28 +61,9 @@ jobs:
           command -v bash curl
           yq --version | grep -E 'mikefarah/yq/.*version v4\.'
 
-      - name: Create a clean evaluation environment
-        shell: pwsh
-        run: |
-          python -m venv "${{ runner.temp }}/eval-venv"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $bin = if ($IsWindows) { 'Scripts' } else { 'bin' }
-          Add-Content $env:GITHUB_PATH "${{ runner.temp }}/eval-venv/$bin"
-
       # Trusted provisioning may contact PyPI. Tests below do not provision packages.
-      - name: Download hash-verified evaluation wheels
-        run: >-
-          python -m pip --isolated download --index-url https://pypi.org/simple
-          --require-hashes --only-binary=:all: --dest "${{ runner.temp }}/eval-wheels"
-          --requirement eval/deepeval/requirements.lock.txt
-
-      - name: Install evaluation wheels without an index
-        run: >-
-          python -m pip --isolated install --no-index --find-links "${{ runner.temp }}/eval-wheels"
-          --require-hashes --only-binary=:all: --requirement eval/deepeval/requirements.lock.txt
-
-      - name: Check the installed dependency closure
-        run: python -m pip check
+      - name: Install locked evaluation environment
+        uses: ./.github/actions/setup-eval
 
       - name: Require real DeepEval and its deterministic contract
         run: python eval/deepeval/check_environment.py
@@ -127,16 +108,10 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Download hash-verified YAML wheel
-        run: >-
-          python -m pip --isolated download --index-url https://pypi.org/simple
-          --require-hashes --only-binary=:all: --dest "${{ runner.temp }}/yaml-wheels"
-          --requirement eval/deepeval/requirements-yaml.lock.txt
-
-      - name: Install PyYAML without an index
-        run: >-
-          python -m pip --isolated install --force-reinstall --no-index --find-links "${{ runner.temp }}/yaml-wheels"
-          --require-hashes --only-binary=:all: --requirement eval/deepeval/requirements-yaml.lock.txt
+      - name: Install locked YAML environment
+        uses: ./.github/actions/setup-eval
+        with:
+          profile: yaml
 
       # Proves each assertion trips before trusting a green result.
       - name: Self-test the frontmatter checker

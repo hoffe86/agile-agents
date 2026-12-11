@@ -43,7 +43,7 @@ For an `in-repo` project:
 |---|---|
 | `nygard` | The Nygard template below — *Context → Decision → Consequences*, plus `Alternatives considered` and `References`. |
 | `madr` | The MADR template below. |
-| `custom` | The project has its own shape. **Read the two most recent ADRs in the folder and match them exactly** — headings, metadata block, title line. Impose neither template. |
+| `custom` or another named format | The project has its own shape. Follow a documented named format when available; otherwise **read the two most recent ADRs in the folder and match them exactly** — headings, metadata block, title line. Impose neither template. |
 | `none` | The project does not keep ADRs. Say so and stop; do not create a folder. |
 
 **When the key is absent**, infer from the existing records — list the ADR folder and match the shape already in use. Only when the folder is empty or missing does `nygard` apply as the default, because it is the smaller commitment and the easier of the two to grow into.
