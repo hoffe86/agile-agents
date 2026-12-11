@@ -22,6 +22,29 @@ COLLECTOR = CORE / "skills" / "cost-budget" / "scripts" / "collect-usage.py"
 EVENT_EMITTER = CORE / "skills" / "run-event-log" / "scripts" / "emit-event.sh"
 REQUIRE_RUNNERS = os.environ.get("RUNTIME_GATE_REQUIRE_RUNNERS") == "1"
 
+
+def bash_executable():
+    configured = os.environ.get("RUNTIME_GATE_BASH")
+    if configured:
+        return configured
+    if os.name == "nt":
+        git = shutil.which("git")
+        if git:
+            git_dir = Path(git).resolve().parent
+            candidates = (
+                git_dir.parent / "bin" / "bash.exe",
+                git_dir / "bash.exe",
+                git_dir.parent / "usr" / "bin" / "bash.exe",
+            )
+            for candidate in candidates:
+                if candidate.is_file():
+                    return str(candidate)
+        raise RuntimeError(
+            "Git for Windows Bash was not found; set RUNTIME_GATE_BASH to its executable"
+        )
+    return shutil.which("bash") or "bash"
+
+
 spec = importlib.util.spec_from_file_location("collect_usage", COLLECTOR)
 usage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(usage)
@@ -75,17 +98,19 @@ class UsageTests(unittest.TestCase):
 
     def emit_run_complete(self, run_id, runs_dir, payload):
         env = os.environ.copy()
+        bash = bash_executable()
         command = [
-            "bash", str(EVENT_EMITTER), "--run-id", run_id, "--agent", "dev-lead",
+            bash, str(EVENT_EMITTER), "--run-id", run_id, "--agent", "dev-lead",
             "--phase", "completion", "--event-type", "run_complete",
             "--outcome", "success", "--payload-json", json.dumps(payload),
         ]
         cwd = None
         if os.name == "nt":
             env["COPILOT_RUNS_DIR"] = runs_dir.name
+            env["RUNTIME_GATE_BASH"] = bash
             command = [
-                "bash", "-c",
-                'script="$(cygpath -u "$1")"; shift; exec bash "$script" "$@"',
+                bash, "-c",
+                'script="$(cygpath -u "$1")"; shift; exec "$RUNTIME_GATE_BASH" "$script" "$@"',
                 "emit-event", *command[1:],
             ]
             cwd = self.directory
