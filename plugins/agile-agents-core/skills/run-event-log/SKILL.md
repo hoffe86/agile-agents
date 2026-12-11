@@ -78,7 +78,7 @@ a worker.
 **Never invent token or cost fields.** The final
 `run_complete.payload.cost_summary` contains either the unmodified JSON result from
 `cost-budget/scripts/collect-usage.py` with its source, or an explicit
-`unavailable` / `disabled` state and reason. If USD has no configured rate, use
+`unavailable` / `disabled` state and reason. When usage is collected, use
 `status=unmetered`, preserve the measured usage object, and keep `usd=null` with
 `usd_basis=not-metered`. A failed collection is not zero usage.
 

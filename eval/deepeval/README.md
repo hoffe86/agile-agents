@@ -10,26 +10,26 @@ Live dev-lead runs, scored with this same lock, live in
 
 ## Install and verify
 
-The reproducibility target is **CPython 3.12 x64**, native Windows and Ubuntu.
-The same lock supports **CPython 3.11 x64** developer checks. ARM, PyPy,
-Alpine/musl and other Python versions are not locked targets.
-Create a fresh environment rather than modifying an existing workspace environment.
+CI targets **CPython 3.12 x64** on native Windows and Ubuntu. The cross-platform
+lock also supports CPython 3.11 and local macOS ARM development when compatible
+wheels are available. Install [uv](https://docs.astral.sh/uv/) first.
 
 ```bash
-# Windows: py -3.12 -m venv <new-venv>, then <new-venv>/Scripts/Activate.ps1
-# Ubuntu: python3.12 -m venv <new-venv>, then source <new-venv>/bin/activate
-# An installed CPython 3.11 can be used for developer checks.
-
-# Trusted provisioning: only this download step needs PyPI.
-python -m pip --isolated download --index-url https://pypi.org/simple \
-    --require-hashes --only-binary=:all: \
-    --dest <wheelhouse> -r eval/deepeval/requirements.lock.txt
-# Offline install: exact wheels, no source builds or index fallback.
-python -m pip --isolated install --no-index --find-links <wheelhouse> \
-    --require-hashes --only-binary=:all: -r eval/deepeval/requirements.lock.txt
+uv sync --locked --no-build --python 3.12
+# Windows: .venv\Scripts\Activate.ps1
+# Unix: source .venv/bin/activate
 python -m pip check
 python eval/deepeval/check_environment.py
 ```
+
+CI exports the locked hashes, downloads verified wheels from PyPI, then installs
+from the wheelhouse with `uv pip install --offline --no-index --no-cache
+--require-hashes --only-binary=:all:`. Scoring remains offline.
+
+For the complete repository test bar in an isolated Linux container, run
+`docker compose -f compose.test.yaml run --build --rm test`. Building downloads
+the toolchain and dependencies; the test container runs without network access
+and mounts the workspace read-only.
 
 The environment check requires the real third-party import, exact version and
 deterministic `ToolCorrectnessMetric` score using a fail-on-call model stub.
@@ -163,25 +163,18 @@ trajectory checks.
 
 ## Dependency maintenance
 
-`requirements.txt` is maintainer input, not an installation command.
-`requirements.lock.txt` pins the complete transitive pip closure rooted at
-DeepEval **4.1.8**, pytest **9.1.1** and PyYAML **6.0.3**.
-`requirements-yaml.lock.txt` owns shared PyYAML hashes for lightweight skill checks.
-The interpreter's bundled pip bootstraps installation; no extra manager is needed.
-
-Hashes cover downloaded wheel bytes. Pure-Python wheels share hashes; native
-wheels cover CPython 3.11/3.12 Windows `win_amd64` and Ubuntu `manylinux` x86_64.
-`colorama` is Windows-only. Pip selects compatible wheels and fails closed otherwise.
+`pyproject.toml` declares the direct dependencies and optional groups; `uv.lock`
+pins the transitive closure and artifact hashes. The `yaml` group supplies
+lightweight skill checks and `task02` adds tools for the task-02 evaluation.
+Wheel hashes are verified during provisioning; incompatible wheels fail closed.
 
 For an explicitly approved dependency change:
 
-1. Retain unaffected versions and review resolution with pip's dry-run report;
-   do not blanket-upgrade the closure. ADR 0015's DeepEval pin is binding.
-2. Download exact wheels on supported Python/platform targets with
-   `--only-binary=:all:` and hash each approved artifact with `python -m pip hash`.
-3. Check installed metadata, including extras and environment markers.
-   Cross-target downloads do not prove native execution.
-4. Repeat hash-verified installation, `pip check`, the required-import gate and
+1. Retain unaffected versions and review the `uv.lock` diff; do not blanket-upgrade
+   the closure. ADR 0015's DeepEval pin is binding.
+2. Check installed metadata, including extras and environment markers.
+   Cross-target lock entries do not prove native execution.
+3. Repeat hash-verified installation, `pip check`, the required-import gate and
    offline tests in clean native environments.
 
 Dependency tests verify the installed closure and use a local metadata-only wheel

@@ -1,0 +1,14 @@
+[project]
+name = "agile-agents-development"
+version = "0.1.0"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "deepeval==4.1.8",
+    "pip",
+    "pytest==9.1.1",
+    "pyyaml==6.0.3",
+]
+
+[dependency-groups]
+yaml = ["pyyaml==6.0.3"]
+task02 = ["fastapi==0.162.2", "mypy==1.20.2", "ruff==0.17.4"]

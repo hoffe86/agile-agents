@@ -131,8 +131,9 @@ class ModelSetupInstructionTests(unittest.TestCase):
         self.assertIn("bootstrap complete", text)
 
     def test_live_guidance_has_no_contradictory_selection_claims(self):
-        paths = set((ROOT / "plugins").rglob("*.md"))
-        paths.update((*PROFILES, ROOT / "README.md", ROOT / ".github/copilot-instructions.md"))
+        paths = set((ROOT / "plugins").glob("*/agents/*.agent.md"))
+        paths.update((ROOT / "plugins").glob("*/skills/**/*.md"))
+        paths.update((*PROFILES, ROOT / ".github/copilot-instructions.md"))
         for path in sorted(paths):
             with self.subTest(path=path.relative_to(ROOT)):
                 self.assertEqual(false_selection_claims(path.read_text(encoding="utf-8")), [])

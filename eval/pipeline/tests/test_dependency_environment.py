@@ -1,7 +1,7 @@
-"""Offline infrastructure tests: pip locks, real closure, CI gates, hash failures.
+"""Offline infrastructure tests: uv locks, real closure, CI gates, hash failures.
 
-Run in the locked environment. The synthetic wheel contains metadata only; pip
-never builds or executes generated package code, and every pip test uses no index.
+Run in the locked environment. The synthetic wheel contains metadata only; uv
+never builds or executes generated package code, and every install test uses no index.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 import zipfile
@@ -28,37 +29,35 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 EVAL = ROOT / "eval/deepeval"
-LOCK = EVAL / "requirements.lock.txt"
+LOCK = ROOT / "uv.lock"
 
 
-def read_lock(path=LOCK):
-    """Read this repo's ordinary one-requirement-per-line pip files, not a schema."""
+def read_lock(*groups):
+    """Read the hash-pinned requirements exported from the checked-in uv lock."""
+    command = ["uv", "export", "--locked", "--offline", "--no-emit-project",
+               "--no-header", "--no-annotate", *groups]
+    exported = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout
     result = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in exported.replace("\\\n", "").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("-r "):
-            entries = read_lock(path.parent / line[3:])
-        else:
-            text, *options = line.split(" --hash=sha256:")
-            requirement = Requirement(text)
-            assert options and all(re.fullmatch(r"[a-f0-9]{64}", h) for h in options), line
-            assert len(options) == len(set(options)), line
-            assert not requirement.url and not requirement.extras, line
-            pins = list(requirement.specifier)
-            assert len(pins) == 1 and pins[0].operator == "==" and "*" not in pins[0].version, line
-            entries = {canonicalize_name(requirement.name): (requirement, set(options))}
+        text, *options = re.split(r"\s+--hash=sha256:", line)
+        requirement = Requirement(text)
+        assert options and all(re.fullmatch(r"[a-f0-9]{64}", h.strip()) for h in options), line
+        assert len(options) == len(set(options)), line
+        assert not requirement.url and not requirement.extras, line
+        pins = list(requirement.specifier)
+        assert len(pins) == 1 and pins[0].operator == "==" and "*" not in pins[0].version, line
+        entries = {canonicalize_name(requirement.name): (requirement, set(options))}
         assert not result.keys() & entries.keys(), "duplicate lock requirement"
         result.update(entries)
     return result
 
 
 def roots():
-    return [
-        Requirement(line) for line in (EVAL / "requirements.txt").read_text().splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return [Requirement(line) for line in project["project"]["dependencies"]]
 
 
 def active_requirements(lock, environment):
@@ -95,16 +94,32 @@ def verify_installed_closure(lock):
 
 
 class LockTests(unittest.TestCase):
+    def test_outdated_lock_is_rejected_without_rewriting(self):
+        with tempfile.TemporaryDirectory(prefix="eval-uv-lock-") as directory:
+            root = Path(directory)
+            project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+            (root / "pyproject.toml").write_text(
+                project.replace("pytest==9.1.1", "pytest==9.1.0"), encoding="utf-8"
+            )
+            original = LOCK.read_bytes()
+            (root / "uv.lock").write_bytes(original)
+            result = subprocess.run(
+                ["uv", "export", "--project", str(root), "--locked", "--offline"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual((root / "uv.lock").read_bytes(), original)
+
     def test_exact_roots_and_shared_yaml(self):
         lock = read_lock()
         self.assertEqual(
             {canonicalize_name(req.name): str(req.specifier) for req in roots()},
-            {"deepeval": "==4.1.8", "pytest": "==9.1.1", "pyyaml": "==6.0.3"},
+            {"deepeval": "==4.1.8", "pip": "", "pytest": "==9.1.1", "pyyaml": "==6.0.3"},
         )
         for req in roots():
-            self.assertEqual(lock[canonicalize_name(req.name)][0].specifier, req.specifier)
-        self.assertEqual(set(read_lock(EVAL / "requirements-yaml.lock.txt")), {"pyyaml"})
-        self.assertIn("-r requirements-yaml.lock.txt", LOCK.read_text())
+            self.assertIn(metadata.version(req.name), req.specifier)
+        self.assertEqual(set(read_lock("--only-group", "yaml")), {"pyyaml"})
+        self.assertEqual(lock["pyyaml"], read_lock("--only-group", "yaml")["pyyaml"])
 
     def test_platform_markers_select_windows_only_colorama(self):
         lock = read_lock()
@@ -116,7 +131,10 @@ class LockTests(unittest.TestCase):
                                sys_platform=platform, platform_system=system)
                     active = active_requirements(lock, env)
                     self.assertEqual("colorama" in active, platform == "win32")
-                    self.assertEqual(set(active), set(lock) - ({"colorama"} if platform == "linux" else set()))
+                    excluded = {"httpx2-jsfetch"}
+                    if platform == "linux":
+                        excluded.add("colorama")
+                    self.assertEqual(set(active), set(lock) - excluded)
 
     def test_real_installed_transitive_closure_is_complete_and_consistent(self):
         verify_installed_closure(read_lock())
@@ -136,7 +154,7 @@ class LockTests(unittest.TestCase):
 
 class HashEnforcementTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="eval-pip-test-")
+        self.temp = tempfile.TemporaryDirectory(prefix="eval-uv-test-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.wheel = self.root / "offline_hash_fixture-1.0-py3-none-any.whl"
@@ -158,10 +176,10 @@ class HashEnforcementTests(unittest.TestCase):
             encoding="utf-8",
         )
         return subprocess.run(
-            [sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check",
-             "install", "--no-index", "--no-cache-dir", "--find-links", str(self.root),
-             "--only-binary=:all:", "--require-hashes", "--ignore-installed",
-             "--no-deps", "--target", str(self.root / "installed"), "-r", str(requirement)],
+            ["uv", "pip", "install", "--no-cache", "--offline", "--no-index",
+             "--find-links", str(self.root), "--only-binary=:all:", "--require-hashes",
+             "--python", sys.executable, "--no-deps", "--target",
+             str(self.root / "installed"), "-r", str(requirement)],
             capture_output=True, text=True, timeout=60,
         )
 
@@ -171,22 +189,29 @@ class HashEnforcementTests(unittest.TestCase):
         self.assertTrue((self.root / "installed/offline_hash_fixture-1.0.dist-info/METADATA").is_file())
 
     def test_tampered_artifact_is_rejected(self):
-        with self.wheel.open("ab") as wheel:
-            wheel.write(b"tampered")
+        with zipfile.ZipFile(self.wheel, "a") as wheel:
+            wheel.writestr("tampered.txt", "tampered")
         result = self.install()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("DO NOT MATCH THE HASHES", result.stderr)
+        self.assertIn("Hash mismatch", result.stderr)
 
     def test_missing_hash_is_rejected(self):
         result = self.install(hashed=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Hashes are required", result.stderr)
+        self.assertIn(
+            "all requirements must have a hash, but none were provided for: "
+            "offline-hash-fixture==1.0",
+            result.stderr,
+        )
 
     def test_missing_artifact_is_rejected_without_resolution_fallback(self):
         self.wheel.unlink()
         result = self.install()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No matching distribution found", result.stderr)
+        self.assertIn(
+            "offline-hash-fixture was not found in the provided package locations",
+            result.stderr,
+        )
 
 
 class RequiredImportTests(unittest.TestCase):
@@ -244,38 +269,131 @@ class WorkflowTests(unittest.TestCase):
         steps = job["steps"]
         setup = next(s for s in steps if s.get("uses", "").startswith("actions/setup-python@"))
         self.assertEqual(setup["with"]["python-version"], "3.12")
-        runs = [s["run"] for s in steps if "run" in s]
-        create = next(i for i, r in enumerate(runs) if "python -m venv" in r)
-        download = next(i for i, r in enumerate(runs) if "pip --isolated download" in r)
-        install = next(i for i, r in enumerate(runs) if "pip --isolated install" in r)
-        check = runs.index("python -m pip check")
-        gate = runs.index("python eval/deepeval/check_environment.py")
-        tests = next(i for i, r in enumerate(runs) if "python -m pytest" in r)
-        self.assertTrue(create < download < install < check < gate < tests)
-        for i in (download, install):
-            self.assertIn("--require-hashes", runs[i])
-            self.assertIn("--only-binary=:all:", runs[i])
-            self.assertIn("eval/deepeval/requirements.lock.txt", runs[i])
-            self.assertNotIn("--no-deps", runs[i])  # pip must validate closure too
-        self.assertIn("--no-index", runs[install])
-        self.assertIn("--find-links", runs[install])
-        for run in runs:
-            self.assertNotIn("requirements.txt", run)
-            self.assertNotIn("--upgrade", run)
-            self.assertNotIn("||", run)
+        setup_index = next(i for i, s in enumerate(steps) if s.get("uses") == "./.github/actions/setup-eval")
+        gate_index = next(i for i, s in enumerate(steps) if s.get("run") == "python eval/deepeval/check_environment.py")
+        tests_index = next(i for i, s in enumerate(steps) if "python -m pytest" in s.get("run", ""))
+        self.assertLess(setup_index, gate_index)
+        self.assertLess(gate_index, tests_index)
+        action = yaml.safe_load((ROOT / ".github/actions/setup-eval/action.yml").read_text())
+        setup_uv, install = action["runs"]["steps"]
+        self.assertRegex(setup_uv["uses"], r"^astral-sh/setup-uv@[a-f0-9]{40}$")
+        self.assertEqual(setup_uv["with"]["version"], "0.13.13")
+        run = install["run"]
+        ordered = ["python -m venv", "uv export --locked --offline", "pip --isolated download",
+                   "uv pip install --no-cache --offline --no-index", "-m pip check", "GITHUB_PATH"]
+        positions = [run.index(part) for part in ordered]
+        self.assertEqual(positions, sorted(positions))
+        lines = [line.strip() for line in run.splitlines()]
+        guarded_commands = [
+            "python -m venv $venv",
+            "uv export --locked --offline --no-emit-project @groups --output-file $requirements",
+            "& $python -m pip --isolated download --index-url https://pypi.org/simple "
+            "--require-hashes --only-binary=:all: --dest $wheels --requirement $requirements",
+            "uv pip install --no-cache --offline --no-index --find-links $wheels "
+            "--require-hashes --only-binary=:all: --python $python --requirement $requirements",
+            "& $python -m pip check",
+        ]
+        for command in guarded_commands:
+            with self.subTest(command=command):
+                command_index = lines.index(command)
+                self.assertEqual(
+                    lines[command_index + 1],
+                    "if ($LASTEXITCODE) { exit $LASTEXITCODE }",
+                )
+        download = next(line for line in run.splitlines() if "pip --isolated download" in line)
+        install_line = next(line for line in run.splitlines() if "uv pip install" in line)
+        for line in (download, install_line):
+            self.assertIn("--require-hashes", line)
+            self.assertIn("--only-binary=:all:", line)
+            self.assertNotIn("--no-deps", line)
+        self.assertIn("--find-links", install_line)
         self.assertTrue(all(not s.get("continue-on-error", False) for s in steps))
+
+    def test_setup_action_failure_propagates_and_stops_later_commands(self):
+        action = yaml.safe_load((ROOT / ".github/actions/setup-eval/action.yml").read_text())
+        run = action["runs"]["steps"][1]["run"]
+        prefixes = (
+            "python -m venv ",
+            "uv export ",
+            "& $python -m pip --isolated download ",
+            "uv pip install ",
+            "& $python -m pip check",
+        )
+        source_lines = run.splitlines()
+        operations = [
+            (line_number, line.strip())
+            for line_number, line in enumerate(source_lines)
+            if line.strip().startswith(prefixes)
+        ]
+        self.assertEqual(len(operations), len(prefixes), run)
+
+        def quote(value):
+            return "'" + str(value).replace("'", "''") + "'"
+
+        with tempfile.TemporaryDirectory(prefix="setup-eval-failure-") as directory:
+            root = Path(directory)
+            helper = root / "fake_setup_command.py"
+            helper.write_text(
+                "import sys\nfrom pathlib import Path\n"
+                "with Path(sys.argv[1]).open('a', encoding='utf-8') as calls:\n"
+                "    calls.write(sys.argv[2] + '\\n')\n"
+                "raise SystemExit(int(sys.argv[3]))\n",
+                encoding="utf-8",
+            )
+            operation_numbers = {
+                line_number: number for number, (line_number, _) in enumerate(operations)
+            }
+            for failing_number in range(len(operations)):
+                with self.subTest(failing_command=operations[failing_number][1]):
+                    calls = root / f"calls-{failing_number}.txt"
+                    github_path = root / f"github-path-{failing_number}.txt"
+                    script = root / f"action-{failing_number}.ps1"
+                    test_lines = []
+                    for line_number, line in enumerate(source_lines):
+                        if line_number not in operation_numbers:
+                            test_lines.append(line)
+                            continue
+                        number = operation_numbers[line_number]
+                        exit_code = 23 if number == failing_number else 0
+                        test_lines.append(
+                            f"& {quote(sys.executable)} {quote(helper)} {quote(calls)} "
+                            f"{quote(number)} {exit_code}"
+                        )
+                    script.write_text("\n".join(test_lines) + "\n", encoding="utf-8")
+                    result = subprocess.run(
+                        [
+                            "pwsh",
+                            "-NoLogo",
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-File",
+                            str(script),
+                        ],
+                        cwd=ROOT,
+                        env=dict(
+                            os.environ,
+                            RUNNER_TEMP=str(root),
+                            EVAL_DEPENDENCIES="eval",
+                            GITHUB_PATH=str(github_path),
+                        ),
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
+                    self.assertEqual(
+                        calls.read_text(encoding="utf-8").splitlines(),
+                        [str(number) for number in range(failing_number + 1)],
+                    )
+                    self.assertFalse(github_path.exists())
 
     def test_lightweight_lane_reuses_yaml_lock_only(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/eval-skills.yml").read_text(encoding="utf-8"))
-        runs = [s["run"] for s in workflow["jobs"]["skill-quality"]["steps"] if "run" in s]
-        provision = [r for r in runs if "pip " in r]
-        self.assertEqual(len(provision), 2)
-        for run in provision:
-            self.assertIn("requirements-yaml.lock.txt", run)
-            self.assertIn("--require-hashes", run)
-            self.assertIn("--only-binary=:all:", run)
-        self.assertIn("--no-index", provision[1])
-        self.assertIn("--force-reinstall", provision[1])  # do not trust a runner's preinstalled copy
+        steps = workflow["jobs"]["skill-quality"]["steps"]
+        setup = next(s for s in steps if s.get("uses") == "./.github/actions/setup-eval")
+        self.assertEqual(setup["with"]["profile"], "yaml")
+        action = yaml.safe_load((ROOT / ".github/actions/setup-eval/action.yml").read_text())
+        self.assertIn("'yaml' { @('--only-group', 'yaml') }", action["runs"]["steps"][1]["run"])
 
 
 if __name__ == "__main__":

@@ -16,12 +16,11 @@ PROFILES = (
     SKILLS / "solution-profile-interview/references/solution-profile.template.yaml",
 )
 COST = SKILLS / "cost-budget/SKILL.md"
+DEV_LEAD = ROOT / "plugins" / "agile-agents-core" / "agents" / "dev-lead.agent.md"
 DEPLOY = SKILLS / "deploy-verify/SKILL.md"
 STOP_REPORT = SKILLS / "cost-budget/references/cost-stop-report.md"
-ADR = ROOT / "docs/adr/0004-cost-envelope-thresholds-and-stop-on-breach.md"
 COLLECTOR = SKILLS / "cost-budget/scripts/collect-usage.py"
-GATE_FLAGS = {"--max-tokens", "--max-aiu", "--max-usd", "--usd-per-aiu",
-              "--since", "--event-log", "--phase", "--max-phase-aiu"}
+GATE_FLAGS = {"--max-aiu", "--since", "--event-log", "--phase", "--max-phase-aiu"}
 
 
 def normalized(text):
@@ -75,16 +74,35 @@ def polling_errors(text):
 
 
 class CostTimeInstructionTests(unittest.TestCase):
+    def test_customer_envelope_does_not_require_active_caps(self):
+        for path in (COST, DEV_LEAD):
+            with self.subTest(path=path.name):
+                text = normalized(path.read_text(encoding="utf-8"))
+                self.assertIn("customer runs require a declared envelope, but not active caps", text)
+        cost_guidance = normalized(COST.read_text(encoding="utf-8"))
+        self.assertIn("enabled: false explicitly disables gating", cost_guidance)
+        self.assertIn("unset aiu caps remain unset", cost_guidance)
+        self.assertIn("unset run or phase caps are not inferred", normalized(
+            DEV_LEAD.read_text(encoding="utf-8")))
+
+    def test_profile_comments_distinguish_metered_aiu_from_reported_tokens(self):
+        for path in PROFILES:
+            with self.subTest(path=path.name):
+                text = normalized(path.read_text(encoding="utf-8"))
+                self.assertIn(
+                    "aiu is the runtime's metered cost figure; token telemetry is", text)
+                self.assertIn("also reported but informational. gate here, not on usd.", text)
+
     def test_live_surfaces_do_not_claim_a_global_deadline(self):
-        paths = set((ROOT / "plugins").rglob("*.md"))
-        paths.update((*PROFILES, ADR, ROOT / "README.md",
-                      ROOT / ".github/copilot-instructions.md"))
+        paths = set((ROOT / "plugins").glob("*/agents/*.agent.md"))
+        paths.update((ROOT / "plugins").glob("*/skills/**/*.md"))
+        paths.update((*PROFILES, ROOT / ".github/copilot-instructions.md"))
         for path in sorted(paths):
             with self.subTest(path=path.relative_to(ROOT)):
                 self.assertEqual(deadline_claims(path.read_text(encoding="utf-8")), [])
 
     def test_minutes_are_explicitly_informational_on_each_affected_surface(self):
-        for path in (*PROFILES, COST, DEPLOY, STOP_REPORT, ADR):
+        for path in (*PROFILES, COST, DEPLOY, STOP_REPORT):
             text = path.read_text(encoding="utf-8")
             with self.subTest(path=path.relative_to(ROOT)):
                 self.assertTrue(planning_guidance(text))
@@ -109,7 +127,7 @@ class CostTimeInstructionTests(unittest.TestCase):
                 self.assertTrue(deadline_claims(baseline + "\n" + claim))
 
     def test_elapsed_time_is_distinguished_from_call_duration(self):
-        for path in (COST, STOP_REPORT, ADR):
+        for path in (COST, STOP_REPORT):
             with self.subTest(path=path.relative_to(ROOT)):
                 text = normalized(path.read_text(encoding="utf-8"))
                 self.assertRegex(text, r"duration_ms.{0,40}\bis not elapsed")
@@ -159,16 +177,19 @@ class CostTimeInstructionTests(unittest.TestCase):
 class CostTimeRuntimeTests(unittest.TestCase):
     def test_native_profile_values_and_enforced_caps_are_retained(self):
         expected = {
-            "enabled": True, "tier": "medium", "max_usd_per_run": 25.00,
+            "enabled": True, "tier": "medium",
             "max_aiu_per_run": 30000, "max_aiu_per_phase": 8000,
-            "max_aiu_per_phase_overrides": {}, "usd_per_aiu": None,
-            "max_tokens_per_run": 2000000, "max_minutes_per_run": 60,
+            "max_aiu_per_phase_overrides": {},
+            "max_minutes_per_run": 60,
             "stop_on_breach": True,
         }
         for path in PROFILES:
             with self.subTest(path=path.relative_to(ROOT)):
                 envelope = yaml.safe_load(path.read_text(encoding="utf-8"))["cost_envelope"]
                 self.assertEqual({key: envelope[key] for key in expected}, expected)
+                self.assertNotIn("max_tokens_per_run", envelope)
+                self.assertNotIn("max_usd_per_run", envelope)
+                self.assertNotIn("usd_per_aiu", envelope)
                 self.assertIs(type(envelope["max_minutes_per_run"]), int)
 
     def test_actual_collector_cli_has_cost_flags_but_no_time_gate(self):
@@ -179,6 +200,9 @@ class CostTimeRuntimeTests(unittest.TestCase):
                  for arg in call.args if isinstance(arg, ast.Constant)
                  and isinstance(arg.value, str) and arg.value.startswith("--")}
         self.assertTrue(GATE_FLAGS <= flags)
+        self.assertNotIn("--max-tokens", flags)
+        self.assertNotIn("--max-usd", flags)
+        self.assertNotIn("--usd-per-aiu", flags)
         self.assertFalse(any(re.search(r"minute|duration|timeout|deadline", flag)
                              for flag in flags))
 

@@ -59,6 +59,14 @@ checks and the exact diff; the profile is written only after errors are resolved
 and that exact draft is approved there. **Review changes** shows the same diff
 without approving it.
 
+Commit convention, data classification, observability stack, CI/CD platform,
+release strategy and deployment method, and documentation platform, framework,
+diagram convention and ADR format offer suggested values or a custom value. Text
+lists appear as tags with a **+** dialog for adding and removing items in the draft;
+structured lists remain editable in YAML. Code localisation offers its supported
+backend choices.
+Field help explains the setting and lists available or suggested choices.
+
 For primary languages, the **+** button at the end of the tag list opens a dialog with recommendations and
 a custom-name option. An optional version is stored as text. Confirming appends
 a correctly formatted language entry to the session draft without replacing
@@ -92,8 +100,10 @@ entry, including its comments, at the template position in the draft.
 Each field's guidance sits behind its help icon and appears on hover or keyboard
 focus (Escape dismisses it); search still matches that guidance.
 
-Consumers do not run npm or install dependencies. The committed `yaml.cjs`
-bundle includes the locked YAML parser and its `yaml.LICENSE`; the runtime
+Consumers do not run npm or install dependencies. The YAML view uses the
+locally bundled Monaco editor; if it cannot load, the plain YAML editor remains
+available. The committed bundles include the locked YAML parser and Monaco,
+with their licenses and third-party notices; the runtime
 supplies the Copilot SDK. The extension requires Node.js 22+. Saving and
 generating `AGENTS.md` also needs Bash and Python 3 on Unix, or PowerShell
 (`pwsh`) on Windows.
@@ -107,9 +117,10 @@ npm run check:bundle --prefix scripts/solution-profile-canvas
 npm test --prefix scripts/solution-profile-canvas
 ```
 
-`esbuild` and `yaml` are pinned build-only dependencies under
-`scripts/solution-profile-canvas/`, outside the distributed plugin. Include the
-generated bundle and license in the same change; plugin installation does not build them.
+`esbuild`, `yaml` and `monaco-editor` are pinned build dependencies under
+`scripts/solution-profile-canvas/`, outside the distributed plugin. The build
+replaces Monaco's embedded DOMPurify with the patched, locked override. Include the
+generated bundles, assets and licenses in the same change; plugin installation does not build them.
 CI tests the shipped files before installing build dependencies, then rejects
 bundle drift on Linux and Windows. Packaging tests copy core outside this
 checkout without `node_modules`, stub only the SDK connection, and exercise

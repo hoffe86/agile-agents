@@ -77,9 +77,9 @@ uses `yq`; the [PowerShell runner](../../plugins/agile-agents-core/skills/test-b
 uses `powershell-yaml`. They read the same `quality_gates.test_bar` and
 `testing.smoke` fields. Here they dispatch `python scripts/run-repo-checks.py
 lint`, then `python scripts/run-repo-checks.py unit`, with disabled slots
-reported explicitly. The configured smoke command starts the docs site on
-loopback. On PowerShell, [`start-smoke.ps1`](../../plugins/agile-agents-core/skills/test-bar-gate/scripts/start-smoke.ps1)
-helps the runner own the process tree; it does not replace the HTTP probe.
+reported explicitly. No smoke target is configured here, so startup remains
+unverified. On PowerShell, [`start-smoke.ps1`](../../plugins/agile-agents-core/skills/test-bar-gate/scripts/start-smoke.ps1)
+helps the runner own a configured process tree; it does not replace the HTTP probe.
 
 The runner emits per-check results to stdout or `COPILOT_EVENT_LOG`. Separately,
 `dev-lead` records the **run-level** outcome with `emit-event.sh` or

@@ -99,11 +99,11 @@ make evidence ambiguous. Report conflicting runs rather than claiming verificati
 
 ## Cost
 
-`cost_envelope` gates tokens, AIU, and rated USD, not cloud-resource spend.
+`cost_envelope` gates AIU, not cloud-resource spend.
 `max_minutes_per_run` is informational planning only, not an enforced deadline
 or a source of remaining polling time. Use the operation timeout above; never
 poll indefinitely. Keep the normal cost checkpoints and retry limits.
-Use the solution's infrastructure budget and alerts: a token budget cannot see
+Use the solution's infrastructure budget and alerts: an AIU budget cannot see
 a resource left running. Do not provision budget resources from this skill.
 
 ## Failure attribution

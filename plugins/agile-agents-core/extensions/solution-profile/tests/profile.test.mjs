@@ -4,11 +4,12 @@ import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
-    PROFILE, TEMPLATE, addApprovedModel, addPrimaryLanguage, addTemplateField, describeFields, digest, editField, loadProfile, parseProfile,
+    PROFILE, TEMPLATE, addApprovedModel, addPrimaryLanguage, addStringItems, addTemplateField, describeFields, digest, editField, editStringItems, loadProfile, parseProfile,
     removeOutOfTemplate, saveProfile, setCommand, validateProfile,
 } from "../profile.mjs";
 import { createStore, startServer } from "../server.mjs";
 import { commands, normalizePreferences, unavailableReason } from "../commands.mjs";
+import { fieldDescription } from "../field-help.mjs";
 
 const template = await fs.readFile(TEMPLATE, "utf8");
 const valid = `# owned comment
@@ -48,12 +49,323 @@ test("sequence editing round trips unchanged fragments and preserves nested comm
     assert.equal(result, valid.replace("name: python", "name: typescript"));
 });
 
-test("primary languages expose parsed items for tag rendering; other sequences do not", () => {
+test("language and string sequences expose tags; complex sequences remain YAML", () => {
     const fields = describeFields(valid.replace("custom:", "tags: [a]\ncustom:"), valid, template, true);
     assert.deepEqual(fields.find(f => f.key === "tech_stack.primary_languages").items, [{ name: "python" }]);
-    assert.equal(fields.find(f => f.key === "tags").items, undefined);
+    assert.deepEqual(fields.find(f => f.key === "tags").items, ["a"]);
+    const complex = describeFields(valid.replace("custom:", "tags: [{ name: a }]\ncustom:"), valid, template, true);
+    assert.equal(complex.find(f => f.key === "tags").items, undefined);
     const scalar = describeFields(valid.replace(/primary_languages:\n.*\n/, "primary_languages: null\n"), valid, template, true);
     assert.equal(scalar.find(f => f.key === "tech_stack.primary_languages").items, undefined);
+});
+
+test("documentation choices are suggestions and preserve custom profile values", () => {
+    const text = valid.replace('documentation: { location: "docs/" }',
+        'documentation: { location: "docs/", platform: "in-repo", framework: arc42, diagram_convention: "custom diagram", adr: { format: custom } }');
+    const fields = describeFields(text, text, template, true);
+    for (const key of ["documentation.platform", "documentation.framework", "documentation.diagram_convention", "documentation.adr.format"]) {
+        const field = fields.find(item => item.key === key);
+        assert.ok(field.allowCustom);
+        assert.ok(field.choices.length);
+    }
+    assert.equal(fields.find(field => field.key === "documentation.diagram_convention").value, "custom diagram");
+    assert.equal(fields.find(field => field.key === "documentation.adr.format").value, "custom");
+    assert.deepEqual(validateProfile(text, template).errors, []);
+    const edited = editField(text, ["documentation", "adr", "format"], "my format");
+    assert.equal(parseProfile(edited).getIn(["documentation", "adr", "format"]), "my format");
+    assert.deepEqual(validateProfile(edited, template).errors, []);
+});
+
+test("commit convention offers template choices without rejecting existing custom values", () => {
+    const text = valid.replace("backlog: { platform: none }", 'backlog: { platform: none, commit_convention: "team convention" }');
+    const field = describeFields(text, text, template, true).find(item => item.key === "backlog.commit_convention");
+    assert.deepEqual(field.choices, ["conventional-commits", "gitmoji", "freeform"]);
+    assert.equal(field.allowCustom, true);
+    assert.equal(field.value, "team convention");
+    assert.deepEqual(validateProfile(text, template).errors, []);
+});
+
+test("CI/CD platform offers template choices without rejecting existing custom values", () => {
+    const text = `${valid}cicd: { platform: "custom pipeline" }\n`;
+    const field = describeFields(text, text, template, true).find(item => item.key === "cicd.platform");
+    assert.deepEqual(field.choices, ["github-actions", "azure-pipelines", "gitlab-ci", "jenkins"]);
+    assert.equal(field.allowCustom, true);
+    assert.equal(field.value, "custom pipeline");
+    assert.deepEqual(validateProfile(text, template).errors, []);
+});
+
+test("release strategy offers template choices without rejecting existing custom values", () => {
+    const text = `${valid}cicd: { release_strategy: "custom strategy" }\n`;
+    const field = describeFields(text, text, template, true).find(item => item.key === "cicd.release_strategy");
+    assert.deepEqual(field.choices, ["trunk", "gitflow", "release-branches", "env-branches"]);
+    assert.equal(field.allowCustom, true);
+    assert.equal(field.value, "custom strategy");
+    assert.deepEqual(validateProfile(text, template).errors, []);
+});
+
+test("deployment method offers template choices without rejecting existing custom values", () => {
+    const text = `${valid}cicd: { deployment_method: "custom method" }\n`;
+    const field = describeFields(text, text, template, true).find(item => item.key === "cicd.deployment_method");
+    assert.deepEqual(field.choices, ["oidc", "service-principal", "managed-identity", "manual"]);
+    assert.equal(field.allowCustom, true);
+    assert.equal(field.value, "custom method");
+    assert.deepEqual(validateProfile(text, template).errors, []);
+});
+
+test("data classification offers template choices and retains custom classifications", () => {
+    const text = `${valid}compliance_security: { data_classification: "pii" }\n`;
+    const field = describeFields(text, text, template, true).find(item => item.key === "compliance_security.data_classification");
+    assert.deepEqual(field.choices, ["public", "internal", "confidential", "restricted"]);
+    assert.equal(field.allowCustom, true);
+    assert.equal(field.value, "pii");
+    const edited = editField(text, field.keys, "phi");
+    assert.equal(parseProfile(edited).getIn(field.keys), "phi");
+    assert.deepEqual(validateProfile(edited, template).errors, []);
+});
+
+test("observability stack offers template choices without rejecting existing custom values", () => {
+    const text = `${valid}operational: { observability_stack: "custom stack" }\n`;
+    const field = describeFields(text, text, template, true).find(item => item.key === "operational.observability_stack");
+    assert.deepEqual(field.choices, ["app-insights", "grafana", "datadog", "prometheus", "dynatrace"]);
+    assert.equal(field.allowCustom, true);
+    assert.equal(field.value, "custom stack");
+    assert.deepEqual(validateProfile(text, template).errors, []);
+});
+
+test("code localisation backend lists supported choices without changing an existing value", () => {
+    const text = `${valid}code_localisation: { backend: "previous-backend" }\n`;
+    const field = describeFields(text, text, template, true).find(item => item.key === "code_localisation.backend");
+    assert.deepEqual(field.choices, ["auto", "tree-sitter", "embedding-rerank", "mcp", "previous-backend"]);
+    assert.equal(field.allowCustom, false);
+    assert.equal(field.value, "previous-backend");
+    assert.deepEqual(validateProfile(text, template).errors, []);
+});
+
+test("every template field has an explanation and every selector lists its choices", () => {
+    const fields = describeFields(template, template, template, false);
+    for (const field of fields) {
+        assert.ok(fieldDescription(field.key), `Missing field description: ${field.key}`);
+        assert.ok(field.hint.includes(fieldDescription(field.key)), `Missing field help: ${field.key}`);
+        if (field.choices) assert.match(field.hint, /^[^\n]+(?:\n[^\n]+)*\n\nPossible values(?: \(custom values allowed\))?:\n[^\n]+(?:\n[^\n]+)*$/, `Unexpected tooltip structure: ${field.key}`);
+        for (const choice of field.choices ?? [])
+            assert.ok(field.hint.includes(choice), `Missing ${choice} from ${field.key} help`);
+    }
+});
+
+test("choice guidance distinguishes supported options, custom suggestions and retained values", () => {
+    const text = `${valid}code_localisation: { backend: previous-backend }\ninfrastructure_extra: true\n`;
+    const fields = describeFields(text, text, template, true);
+    const backend = fields.find(field => field.key === "code_localisation.backend").hint;
+    assert.match(backend, /auto: prefer configured MCP, then embeddings, then tree-sitter/);
+    assert.match(backend, /existing unrecognized value is retained/);
+    const cloud = fields.find(field => field.key === "infrastructure.cloud").hint;
+    assert.match(cloud, /Possible values \(custom values allowed\)/);
+    assert.match(cloud, /azure/);
+    const lifecycle = fields.find(field => field.key === "identity.lifecycle_stage").hint;
+    assert.match(lifecycle, /poc: proof of concept/);
+    assert.doesNotMatch(lifecycle, /custom values allowed/);
+});
+
+test("custom field help preserves its comment without inventing a description", () => {
+    const text = `${valid}custom_setting: value # Project-specific information.\n`;
+    const field = describeFields(text, text, template, true).find(item => item.key === "custom_setting");
+    assert.equal(field.hint, "Project-specific information.");
+});
+
+test("missing template fields include explanations and boolean options", () => {
+    const fields = describeFields(valid, valid, template, true);
+    const field = fields.find(item => item.key === "quality_gates.test_bar.lint.enabled");
+    assert.equal(field.kind, "missing");
+    assert.match(field.hint, /Whether the lint check runs in the test bar/);
+    assert.match(field.hint, /\n\nPossible values: true or false/);
+});
+
+const fixedSelectorProfile = valid.replace('  deploy_verify: "off"', '  deploy_verify: "off"\n  iac_tool: legacy') +
+    "ai_copilot: { responsible_ai_tier: legacy }\n" +
+    "cost_envelope: { tier: legacy }\n" +
+    "data_science: { data_privacy: { pii_policy: legacy } }\n" +
+    "legal: { oss_contribution_policy: legacy }\n";
+for (const [key, choices] of Object.entries({
+    "infrastructure.iac_tool": ["bicep", "terraform", "arm", "pulumi", "none"],
+    "ai_copilot.responsible_ai_tier": ["low", "medium", "high"],
+    "cost_envelope.tier": ["small", "medium", "large"],
+    "data_science.data_privacy.pii_policy": ["synthetic-only", "anonymised", "real-with-approval"],
+    "legal.oss_contribution_policy": ["allowed", "review-required", "denied"],
+})) {
+    test(`${key} offers fixed choices without losing an existing value`, () => {
+        const field = describeFields(fixedSelectorProfile, fixedSelectorProfile, template, true).find(item => item.key === key);
+        assert.deepEqual(field.choices, [...choices, "legacy"]);
+        assert.equal(field.allowCustom, false);
+        assert.equal(field.value, "legacy");
+        assert.deepEqual(validateProfile(fixedSelectorProfile, template).errors, []);
+        assert.equal(parseProfile(editField(fixedSelectorProfile, field.keys, choices[0])).getIn(field.keys), choices[0]);
+    });
+}
+
+const customSelectorProfile = valid.replace('  deploy_verify: "off"', `  deploy_verify: "off"
+  cloud: custom
+  hosting_model: custom
+  secrets_store: custom`) +
+    "cicd: { artifact_registry: custom }\n" +
+    "data_science: { data_platform: custom, experiment_tracking: custom }\n";
+for (const [key, choices] of Object.entries({
+    "infrastructure.cloud": ["azure", "aws", "gcp", "on-prem", "hybrid"],
+    "infrastructure.hosting_model": ["aks", "aca", "functions", "app-service", "vm", "on-prem", "edge"],
+    "infrastructure.secrets_store": ["key-vault", "github-secrets", "ado-library", "hashicorp-vault"],
+    "cicd.artifact_registry": ["acr", "ghcr", "docker-hub", "jfrog", "nuget-org"],
+    "data_science.data_platform": ["fabric", "databricks", "synapse", "snowflake", "bigquery", "local-files"],
+    "data_science.experiment_tracking": ["mlflow", "azure-ml", "weights-and-biases", "none"],
+})) {
+    test(`${key} offers suggestions and supports custom values`, () => {
+        const field = describeFields(customSelectorProfile, customSelectorProfile, template, true).find(item => item.key === key);
+        assert.deepEqual(field.choices, choices);
+        assert.equal(field.allowCustom, true);
+        assert.equal(field.value, "custom");
+        const edited = editField(customSelectorProfile, field.keys, "another custom value");
+        assert.equal(parseProfile(edited).getIn(field.keys), "another custom value");
+        assert.deepEqual(validateProfile(edited, template).errors, []);
+    });
+}
+
+test("adding several string items preserves existing entries, comments and unrelated YAML", () => {
+    const text = `${valid}tools:\n  frameworks:\n    - old # retain\n  after: unchanged\n`;
+    const result = addStringItems(text, ["tools", "frameworks"], [" new: value ", "off"]);
+    assert.deepEqual(parseProfile(result).getIn(["tools", "frameworks"]).toJSON(), ["old", "new: value", "off"]);
+    assert.ok(result.includes("    - old # retain\n"));
+    assert.ok(result.endsWith("  after: unchanged\n"));
+    assert.equal(text.includes("new: value"), false);
+});
+
+test("adding string items preserves flow lists, CRLF and literal user values", () => {
+    const text = `${valid}tools:\n  frameworks: [old, # retain\n  ]\n  after: unchanged\n`.replaceAll("\n", "\r\n");
+    const result = addStringItems(text, ["tools", "frameworks"], ["custom: [value]", "off"]);
+    assert.deepEqual(parseProfile(result).getIn(["tools", "frameworks"]).toJSON(), ["old", "custom: [value]", "off"]);
+    assert.ok(result.includes("# retain\r\n"));
+    assert.ok(result.endsWith("  after: unchanged\r\n"));
+    assert.equal(result.replaceAll("\r\n", "").includes("\n"), false);
+});
+
+test("adding string items rejects empty, duplicate, non-text and dedicated command or model lists", () => {
+    const text = `${valid}tools: { frameworks: [existing], complex: [{ name: one }] }\n` +
+        "ai_copilot: { approved_models: [] }\nquality_gates: { test_bar: { lint: { command: [] } } }\n";
+    for (const input of [[], [""], ["new\nline"], ["existing"], ["new", "new"], [42]])
+        assert.throws(() => addStringItems(text, ["tools", "frameworks"], input));
+    assert.throws(() => addStringItems(text, ["tools", "complex"], ["new"]), { code: "invalid_items" });
+    assert.throws(() => addStringItems(text, ["ai_copilot", "approved_models"], ["new"]), { code: "invalid_field" });
+    assert.throws(() => addStringItems(text, ["quality_gates", "test_bar", "lint", "command"], ["new"]), { code: "invalid_field" });
+});
+
+test("editing block items preserves comments and untouched entries while adding and removing", () => {
+    const text = `${valid}tools:\n  frameworks:\n    - old # keep this comment\n    - retained # retain entry\n  after: unchanged\n`;
+    const result = editStringItems(text, ["tools", "frameworks"], [0], ["new: value"]);
+    assert.deepEqual(parseProfile(result).getIn(["tools", "frameworks"]).toJSON(), ["retained", "new: value"]);
+    assert.ok(result.includes("# keep this comment"));
+    assert.ok(result.includes("    - retained # retain entry\n"));
+    assert.ok(result.endsWith("  after: unchanged\n"));
+});
+
+test("removing all block items leaves an empty list and preserves comments and CRLF", () => {
+    const text = `${valid}tools:\n  frameworks:\n    - one # first\n    # between\n    - two # second\n  after: unchanged\n`.replaceAll("\n", "\r\n");
+    const result = editStringItems(text, ["tools", "frameworks"], [0, 1], []);
+    assert.deepEqual(parseProfile(result).getIn(["tools", "frameworks"]).toJSON(), []);
+    assert.ok(result.includes("# first\r\n"));
+    assert.ok(result.includes("# between\r\n"));
+    assert.ok(result.includes("# second\r\n"));
+    assert.equal(result.replaceAll("\r\n", "").includes("\n"), false);
+    assert.ok(result.endsWith("  after: unchanged\r\n"));
+});
+
+test("editing flow items preserves surrounding comments and removes the selected positions", () => {
+    const text = `${valid}tools:\n  frameworks: [one, # first\n    two, # second\n    three] # tail\n  after: unchanged\n`;
+    const result = editStringItems(text, ["tools", "frameworks"], [0, 2], ["new"]);
+    assert.deepEqual(parseProfile(result).getIn(["tools", "frameworks"]).toJSON(), ["two", "new"]);
+    assert.ok(result.includes("# first\n"));
+    assert.ok(result.includes("# second\n"));
+    assert.ok(result.includes("# tail\n"));
+    assert.ok(result.endsWith("  after: unchanged\n"));
+});
+
+test("removing the only flow item with a trailing comma leaves an empty list", () => {
+    const text = `${valid}tools: { frameworks: [one,] }\n`;
+    const result = editStringItems(text, ["tools", "frameworks"], [0], []);
+    assert.deepEqual(parseProfile(result).getIn(["tools", "frameworks"]).toJSON(), []);
+});
+
+test("editing items rejects invalid removals and duplicate additions without changing the draft", () => {
+    const text = `${valid}tools: { frameworks: [one, two], complex: [{ name: one }] }\n`;
+    assert.throws(() => editStringItems(text, ["tools", "frameworks"], [0, 0], []), { code: "invalid_items" });
+    assert.throws(() => editStringItems(text, ["tools", "frameworks"], [2], []), { code: "invalid_items" });
+    assert.throws(() => editStringItems(text, ["tools", "frameworks"], [0], ["two"]), { code: "duplicate_item" });
+    assert.throws(() => editStringItems(text, ["tools", "complex"], [], []), { code: "invalid_items" });
+    assert.throws(() => editStringItems(text, ["tech_stack", "primary_languages"], [], []), { code: "invalid_field" });
+});
+
+test("item edits are atomic, version checked and do not write the profile", async t => {
+    const text = `${valid}tools: { frameworks: [one, two] }\n`;
+    const { root, workspace } = await fixture(t, text);
+    const store = await createStore(root, workspace);
+    const before = store.snapshot();
+    const after = await store.mutate("edit-items", { version: before.version, keys: ["tools", "frameworks"], removedIndices: [0], items: ["three"] });
+    assert.deepEqual(parseProfile(after.text).getIn(["tools", "frameworks"]).toJSON(), ["two", "three"]);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), text);
+    await assert.rejects(store.mutate("edit-items", { version: before.version, keys: ["tools", "frameworks"], removedIndices: [0], items: [] }),
+        { code: "draft_conflict" });
+    await assert.rejects(store.mutate("edit-items", { version: after.version, keys: ["tools", "frameworks"], removedIndices: [0], items: ["three"] }),
+        { code: "duplicate_item" });
+    assert.equal(store.snapshot().text, after.text);
+});
+
+test("the item edit API requires authentication and changes only the draft", async t => {
+    const text = `${valid}tools: { frameworks: [one, two] }\n`;
+    const { root, workspace } = await fixture(t, text);
+    const store = await createStore(root, workspace);
+    const server = await startServer(store);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const endpoint = `${url.origin}/api/edit-items`;
+    const body = JSON.stringify({ version: 0, keys: ["tools", "frameworks"], removedIndices: [0], items: ["three"] });
+    assert.equal((await fetch(endpoint, { method: "POST", body })).status, 401);
+    const response = await fetch(endpoint, {
+        method: "POST", headers: { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" }, body,
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).fields.find(field => field.key === "tools.frameworks").items, ["two", "three"]);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), text);
+});
+
+test("adding string items only updates the session draft and rejects stale versions", async t => {
+    const text = `${valid}tools: { frameworks: [] }\n`;
+    const { root, workspace } = await fixture(t, text);
+    const store = await createStore(root, workspace);
+    const before = store.snapshot();
+    const after = await store.mutate("add-items", { version: before.version, keys: ["tools", "frameworks"], items: ["one", "two"] });
+    assert.deepEqual(parseProfile(after.text).getIn(["tools", "frameworks"]).toJSON(), ["one", "two"]);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), text);
+    await assert.rejects(store.mutate("add-items", { version: before.version, keys: ["tools", "frameworks"], items: ["three"] }),
+        { code: "draft_conflict" });
+    await assert.rejects(store.mutate("add-items", { version: after.version, keys: ["tools", "frameworks"], items: ["three", "one"] }),
+        { code: "duplicate_item" });
+    assert.equal(store.snapshot().text, after.text);
+    assert.equal(store.snapshot().version, after.version);
+});
+
+test("the items API enforces authentication and modifies only the draft", async t => {
+    const text = `${valid}tools: { frameworks: [] }\n`;
+    const { root, workspace } = await fixture(t, text);
+    const store = await createStore(root, workspace);
+    const server = await startServer(store);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const endpoint = `${url.origin}/api/add-items`;
+    const headers = { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" };
+    const body = JSON.stringify({ version: 0, keys: ["tools", "frameworks"], items: ["one", "two"] });
+    assert.equal((await fetch(endpoint, { method: "POST", body })).status, 401);
+    assert.equal((await fetch(endpoint, { method: "POST", headers: { ...headers, Origin: "https://example.com" }, body })).status, 403);
+    assert.equal((await fetch(endpoint, { method: "POST", headers: { ...headers, "Content-Type": "text/plain" }, body })).status, 415);
+    const response = await fetch(endpoint, { method: "POST", headers, body });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).fields.find(field => field.key === "tools.frameworks").items, ["one", "two"]);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), text);
 });
 
 test("approved models expose their IDs for tags, including an empty nullable list", () => {
@@ -138,6 +450,80 @@ test("fields outside the current template are identified without dropping them",
     assert.equal(parseProfile(valid).getIn(["custom", "future_key"]), 42);
 });
 
+test("legacy token limit is eligible for explicit cleanup", () => {
+    const text = `${valid}cost_envelope:\n  max_aiu_per_run: 30000\n  max_tokens_per_run: 2000000 # obsolete\n`;
+    const field = describeFields(text, text, template, true).find(f => f.key === "cost_envelope.max_tokens_per_run");
+    assert.equal(field.outOfTemplate, true);
+    assert.equal(removeOutOfTemplate(text, template, [field.keys]),
+        text.replace("  max_tokens_per_run: 2000000 # obsolete\n", ""));
+});
+
+test("removed context and USD settings are eligible for cleanup", () => {
+    const text = `${valid}solution_context:\n  solution_type: customer\n  delivery_phase: build\n` +
+        "  contract_type: fixed-price\n  ip_ownership: client\ncost_envelope:\n" +
+        "  max_aiu_per_run: 30000\n  usd_per_aiu: 0.5\n  max_usd_per_run: 25\n";
+    const fields = describeFields(text, text, template, true);
+    for (const key of ["solution_context.delivery_phase", "solution_context.contract_type",
+        "solution_context.ip_ownership", "cost_envelope.usd_per_aiu", "cost_envelope.max_usd_per_run"]) {
+        assert.equal(fields.find(field => field.key === key).outOfTemplate, true, key);
+    }
+});
+
+test("removed solution context fields are eligible for selective cleanup", () => {
+    const text = `${valid}solution_context:\n  solution_type: customer\n` +
+        "  third_parties: [vendor-a]\n  contractual_constraints: [nda]\n";
+    const fields = describeFields(text, text, template, true);
+    const thirdParties = fields.find(field => field.key === "solution_context.third_parties");
+    const constraints = fields.find(field => field.key === "solution_context.contractual_constraints");
+    assert.equal(thirdParties.outOfTemplate, true);
+    assert.equal(constraints.outOfTemplate, true);
+    assert.equal(removeOutOfTemplate(text, template, [thirdParties.keys]),
+        text.replace("  third_parties: [vendor-a]\n", ""));
+});
+
+test("solution type offers the supported audiences and rejects unknown values", () => {
+    const text = `${valid}solution_context:\n  solution_type: customer\n`;
+    const field = describeFields(text, text, template, true).find(f => f.key === "solution_context.solution_type");
+    assert.deepEqual(field.choices, ["internal", "customer", "open-source", "partner"]);
+    assert.equal(field.outOfTemplate, false);
+    assert.equal(validateProfile(text, template).errors.length, 0);
+    assert.ok(validateProfile(text.replace("customer", "external-project"), template)
+        .errors.some(e => e.path === "solution_context.solution_type"));
+});
+
+test("cleaning one obsolete field preserves every unchecked value byte-for-byte", () => {
+    const text = `${valid}engagement_context:\n  engagement_type: external-project # selected\n` +
+        "  delivery_phase: build # keep\n  third_parties:\n    - name: vendor-a\n      role: hosting\n" +
+        "  contractual_constraints:\n    - data_residency: EU\n    - nda: required\n";
+    const fields = describeFields(text, text, template, true);
+    const legacy = fields.find(f => f.key === "engagement_context.engagement_type");
+    assert.equal(legacy.outOfTemplate, true);
+    assert.equal(fields.find(f => f.key === "solution_context.solution_type").kind, "missing");
+    const expected = text.replace("  engagement_type: external-project # selected\n", "");
+    const cleaned = removeOutOfTemplate(text, template, [legacy.keys]);
+    assert.equal(cleaned, expected);
+    assert.equal(parseProfile(cleaned).getIn(["engagement_context", "delivery_phase"]), "build");
+    assert.deepEqual(parseProfile(cleaned).getIn(["engagement_context", "third_parties"]).toJSON(),
+        [{ name: "vendor-a", role: "hosting" }]);
+    assert.deepEqual(parseProfile(cleaned).getIn(["engagement_context", "contractual_constraints"]).toJSON(),
+        [{ data_residency: "EU" }, { nda: "required" }]);
+});
+
+test("cleaning every leaf in a nested obsolete mapping preserves its unchecked sibling", () => {
+    const text = `${valid}engagement_context:\n  keep: preserve\n  details:\n` +
+        "    owner: old-team\n    region: EU\n  enabled: true\n";
+    const paths = [
+        ["engagement_context", "details", "owner"],
+        ["engagement_context", "details", "region"],
+    ];
+
+    const cleaned = removeOutOfTemplate(text, template, paths);
+
+    assert.equal(cleaned, text.replace("  details:\n    owner: old-team\n    region: EU\n", ""));
+    assert.equal(parseProfile(cleaned).getIn(["engagement_context", "keep"]), "preserve");
+    assert.equal(parseProfile(cleaned).getIn(["engagement_context", "enabled"]), true);
+});
+
 test("session drafts survive provider reload, share a document identity and never write profile implicitly", async t => {
     const { root, workspace } = await fixture(t);
     const store = await createStore(root, workspace);
@@ -149,6 +535,68 @@ test("session drafts survive provider reload, share a document identity and neve
     assert.equal(reopened.snapshot().text, snapshot.text);
     await assert.rejects(store.mutate("edit", { version: 0, keys: ["identity", "project_name"], value: "stale" }),
         { code: "draft_conflict" });
+});
+
+test("restored drafts use the current template and suggestions without changing saved bytes", async t => {
+    const profileText = `${valid}engagement_context:\n  old_field: "keep me" # preserve these bytes\n`;
+    const savedBaseText = profileText.replace('"example"', '"older base"');
+    const { root, workspace } = await fixture(t, profileText);
+    await fs.mkdir(path.join(root, "docs"));
+
+    const oldTemplate = template
+        .replace('  solution_type: ""             # internal | customer | open-source | partner\n', "")
+        .concat('\nengagement_context:\n  old_field: ""\n');
+    const draftFile = path.join(workspace, `solution-profile-draft-${digest(root).slice(0, 20)}.json`);
+    await fs.mkdir(workspace, { recursive: true });
+    await fs.writeFile(draftFile, JSON.stringify({
+        root,
+        text: profileText,
+        baseText: savedBaseText,
+        revision: digest(savedBaseText),
+        exists: true,
+        version: 6,
+        template: oldTemplate,
+        suggestions: {
+            "documentation.location": {
+                value: "obsolete-docs/",
+                source: "stale saved discovery",
+                origin: "Discovered (confirm)",
+            },
+        },
+    }));
+
+    const store = await createStore(root, workspace);
+    const snapshot = store.snapshot();
+    assert.equal(snapshot.text, profileText);
+    assert.equal(snapshot.dirty, true);
+    assert.equal(snapshot.fields.find(field => field.key === "engagement_context.old_field").outOfTemplate, true);
+    assert.equal(snapshot.fields.find(field => field.key === "solution_context.solution_type").kind, "missing");
+    assert.equal(snapshot.fields.find(field => field.key === "documentation.location").suggestion.value, "docs/");
+    assert.deepEqual(await store.disk(), {
+        text: profileText,
+        exists: true,
+        revision: digest(profileText),
+        conflict: true,
+    });
+    await assert.rejects(store.mutate("edit", {
+        version: 5, keys: ["identity", "project_name"], value: "stale",
+    }), { code: "draft_conflict" });
+    await assert.rejects(store.mutate("save", { version: 6, reviewedHash: digest(profileText) }),
+        { code: "conflict" });
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), profileText);
+    assert.equal(store.snapshot().text, profileText);
+    assert.equal(store.snapshot().revision, digest(savedBaseText));
+    assert.equal(store.snapshot().version, 6);
+    assert.equal((await store.disk()).conflict, true);
+    const persistedDraft = JSON.parse(await fs.readFile(draftFile, "utf8"));
+    assert.equal(persistedDraft.text, profileText);
+    assert.equal(persistedDraft.revision, digest(savedBaseText));
+    assert.equal(persistedDraft.version, 6);
+    await assert.rejects(store.mutate("save", { version: 6, reviewedHash: "stale" }),
+        { code: "preview_changed" });
+    const unchanged = await store.mutate("draft", { version: 6, text: profileText });
+    assert.equal(unchanged.version, 7);
+    assert.equal(unchanged.text, profileText);
 });
 
 test("explicit save requires exact preview and retains the prior file for recovery", async t => {
@@ -377,6 +825,9 @@ test("Save opens the review dialog; only confirming requires a reviewed, valid e
     assert.equal(unavailableReason("save", context), "");
     assert.equal(unavailableReason("save", { ...context, state: { ...state, errors: [{}] } }), "");
     assert.match(unavailableReason("save", { ...context, yamlChanged: true }), /Apply/);
+    assert.match(unavailableReason("save", { ...context, pendingCustom: "documentation.platform" }), /documentation\.platform/);
+    assert.match(unavailableReason("confirm-save", { ...context, pendingCustom: "documentation.platform", reviewedHash: "current" }), /documentation\.platform/);
+    assert.match(unavailableReason("changes", { ...context, pendingCustom: "documentation.platform" }), /documentation\.platform/);
     assert.match(unavailableReason("confirm-save", context), /exact diff/);
     assert.equal(unavailableReason("confirm-save", { ...context, reviewedHash: "current" }), "");
     assert.match(unavailableReason("confirm-save", { ...context, reviewedHash: "old" }), /exact diff/);
@@ -643,6 +1094,17 @@ test("cleanup refuses template fields, model tier entries, emptied parents and f
     const flow = "quality_gates:\n  test_bar: { lint: x, coverage_threshold_percent: 0 }\n";
     assert.throws(() => removeOutOfTemplate(flow, template, [["quality_gates", "test_bar", "coverage_threshold_percent"]]),
         { code: "manual_edit" });
+});
+
+test("cleanup rejects overlapping parent and child selections without changing the source", () => {
+    const text = `${valid}future:\n  branch:\n    leaf: keep\n`;
+    const original = text;
+
+    assert.throws(() => removeOutOfTemplate(text, template, [
+        ["future", "branch"],
+        ["future", "branch", "leaf"],
+    ]), { code: "invalid_field" });
+    assert.equal(text, original);
 });
 
 test("missing template fields are listed and added in template order with their comments", () => {

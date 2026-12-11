@@ -31,6 +31,7 @@ Thumbs.db
 
 # DeepEval spike: local virtualenv and Python caches (ADR 0015)
 eval/deepeval/.venv/
+/.venv/
 __pycache__/
 *.pyc
 .pytest_cache/

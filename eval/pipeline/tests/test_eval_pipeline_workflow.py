@@ -57,7 +57,8 @@ class EvalPipelineWorkflowTests(unittest.TestCase):
             self.assertNotIn("environment", job)
             for step in job["steps"]:
                 if "uses" in step:
-                    self.assertRegex(step["uses"], r"^actions/[\w-]+@[a-f0-9]{40}$")
+                    if step["uses"] != "./.github/actions/setup-eval":
+                        self.assertRegex(step["uses"], r"^actions/[\w-]+@[a-f0-9]{40}$")
                     if step["uses"].startswith("actions/checkout@"):
                         self.assertEqual(step["with"]["persist-credentials"], "false")
 
@@ -85,10 +86,7 @@ class EvalPipelineWorkflowTests(unittest.TestCase):
                      if step.get("uses", "").startswith("actions/setup-python@"))
         self.assertEqual(setup["with"]["python-version"], "3.12")
         ordered = [
-            "Create a clean evaluation environment",
-            "Download hash-verified evaluation wheels",
-            "Install evaluation wheels without an index",
-            "Check the installed dependency closure",
+            "Install locked evaluation environment",
             "Require real DeepEval and its deterministic contract",
             "Demonstrate offline skill scoring on a synthetic fixture",
         ]
@@ -99,24 +97,31 @@ class EvalPipelineWorkflowTests(unittest.TestCase):
         for name in ordered[:-1]:
             self.assertNotIn("if", steps[name])
             self.assertNotIn("continue-on-error", steps[name])
-        self.assertIn("-m venv", steps[ordered[0]]["run"])
-        self.assertIn("GITHUB_PATH", steps[ordered[0]]["run"])
-        download, install = (steps[name]["run"] for name in ordered[1:3])
+        self.assertEqual(steps[ordered[0]]["uses"], "./.github/actions/setup-eval")
+        action = yaml.load((ROOT / ".github/actions/setup-eval/action.yml").read_text("utf-8"),
+                           Loader=yaml.BaseLoader)
+        uv_setup, install_step = action["runs"]["steps"]
+        self.assertRegex(uv_setup["uses"], r"^astral-sh/setup-uv@[a-f0-9]{40}$")
+        self.assertEqual(uv_setup["with"]["version"], "0.13.13")
+        run = install_step["run"]
+        self.assertIn("python -m venv", run)
+        self.assertIn("GITHUB_PATH", run)
+        self.assertIn("uv export --locked --offline", run)
+        download = next(line for line in run.splitlines() if "pip --isolated download" in line)
+        install = next(line for line in run.splitlines() if "uv pip install" in line)
         for command in (download, install):
             self.assertIn("--require-hashes --only-binary=:all:", command)
-            self.assertIn("--requirement eval/deepeval/requirements.lock.txt", command)
+            self.assertIn("--requirement $requirements", command)
             self.assertNotIn("--upgrade", command)
         self.assertIn("--isolated download --index-url https://pypi.org/simple", download)
-        self.assertIn("--isolated install --no-index", install)
-        self.assertEqual(steps[ordered[3]]["run"], "python -m pip check")
-        self.assertEqual(steps[ordered[4]]["run"], "python eval/deepeval/check_environment.py")
+        self.assertIn("--no-cache --offline --no-index", install)
+        self.assertIn("-m pip check", run)
+        self.assertEqual(steps[ordered[1]]["run"], "python eval/deepeval/check_environment.py")
         self.assertEqual(job["env"]["DEEPEVAL_TELEMETRY_OPT_OUT"], "1")
         self.assertEqual(job["env"]["EVAL_REQUIRE_DEEPEVAL"], "1")
-        lock = (ROOT / "eval/deepeval/requirements.lock.txt").read_text("utf-8")
-        self.assertIn("-r requirements-yaml.lock.txt", lock)
-        yaml_lock = (ROOT / "eval/deepeval/requirements-yaml.lock.txt").read_text("utf-8")
-        self.assertRegex(yaml_lock, r"(?im)^pyyaml==")
-        self.assertIn("deepeval==4.1.8", lock)
+        lock = (ROOT / "uv.lock").read_text("utf-8")
+        self.assertIn('name = "pyyaml"', lock)
+        self.assertIn('name = "deepeval"\nversion = "4.1.8"', lock)
 
     def test_every_referenced_python_file_lock_and_test_selector_exists(self):
         # unittest discover with a deleted -p selector otherwise succeeds with zero tests.

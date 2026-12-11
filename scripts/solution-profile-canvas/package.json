@@ -6,10 +6,14 @@
   "scripts": {
     "build": "node build.mjs",
     "check:bundle": "node build.mjs --check",
-    "test": "node --test ../../plugins/agile-agents-core/extensions/solution-profile/tests/profile.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/packaging.test.mjs"
+    "test": "node --test ../../plugins/agile-agents-core/extensions/solution-profile/tests/profile.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/packaging.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/choice-control.test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
+    "monaco-editor": "0.58.0",
     "yaml": "2.9.1"
+  },
+  "overrides": {
+    "monaco-editor": { "dompurify": "3.5.1" }
   }
 }

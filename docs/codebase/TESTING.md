@@ -26,9 +26,9 @@ connection; they do not prove discovery in every host.
 The [site build](../site/README.md) validates repository link targets,
 anchors and allowlisted assets. It does not fetch external URLs to prove they
 are reachable. The [repository profile](../../.github/solution-profile.yaml)
-also configures a local docs smoke target. It does not enable browser E2E,
-coverage or mutation thresholds; these are solution choices, not universal
-defaults. See [operating limits](CONCERNS.md) before interpreting a green result.
+does not configure a smoke target, browser E2E, coverage or mutation thresholds.
+Without a determined smoke target, the test bar reports startup as unverified.
+See [operating limits](CONCERNS.md) before interpreting a green result.
 
 **Evidence:** [repository checks](../../scripts/run-repo-checks.py),
 [test-bar contract](../../plugins/agile-agents-core/skills/test-bar-gate/SKILL.md),

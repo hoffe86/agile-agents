@@ -104,7 +104,7 @@ conflicts with the owner before changing their guidance.
 
 `compliance_security.data_classification`, `regulatory_scope`, `data_residency`,
 `allowed_oss_licenses` (a *policy* denylist, not the repo's own `LICENSE`),
-`operational.slo.*`, `cost_envelope.*`, `engagement_context.*`, `ai_copilot.*`.
+`operational.slo.*`, `cost_envelope.*`, `solution_context.*`, `ai_copilot.*`.
 
 These carry contractual or governance weight. A wrong value here is acted on by downstream
 agents as if a human had approved it. Empty and asked beats populated and wrong.

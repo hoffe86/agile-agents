@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import YAML from "./yaml.cjs";
+import { fieldDescription, OPTION_DETAILS } from "./field-help.mjs";
 
 const { isAlias, isMap, isScalar, isSeq, parseDocument, visit } = YAML;
 
@@ -17,8 +18,52 @@ const ENUMS = {
     "identity.lifecycle_stage": ["poc", "pilot", "production", "sunset"],
     "backlog.platform": ["github-issues", "ado-boards", "jira", "linear", "none"],
     "tech_stack.test_discipline": ["tdd", "bdd", "test-after", "none"],
+    "solution_context.solution_type": ["internal", "customer", "open-source", "partner"],
     "infrastructure.deploy_verify": ["off", "dev"],
 };
+const SELECT_CHOICES = {
+    "infrastructure.iac_tool": ["bicep", "terraform", "arm", "pulumi", "none"],
+    "code_localisation.backend": ["auto", "tree-sitter", "embedding-rerank", "mcp"],
+    "ai_copilot.responsible_ai_tier": ["low", "medium", "high"],
+    "cost_envelope.tier": ["small", "medium", "large"],
+    "data_science.data_privacy.pii_policy": ["synthetic-only", "anonymised", "real-with-approval"],
+    "legal.oss_contribution_policy": ["allowed", "review-required", "denied"],
+};
+const SUGGESTED_CHOICES = {
+    "backlog.commit_convention": ["conventional-commits", "gitmoji", "freeform"],
+    "infrastructure.cloud": ["azure", "aws", "gcp", "on-prem", "hybrid"],
+    "infrastructure.hosting_model": ["aks", "aca", "functions", "app-service", "vm", "on-prem", "edge"],
+    "infrastructure.secrets_store": ["key-vault", "github-secrets", "ado-library", "hashicorp-vault"],
+    "cicd.platform": ["github-actions", "azure-pipelines", "gitlab-ci", "jenkins"],
+    "cicd.release_strategy": ["trunk", "gitflow", "release-branches", "env-branches"],
+    "cicd.artifact_registry": ["acr", "ghcr", "docker-hub", "jfrog", "nuget-org"],
+    "cicd.deployment_method": ["oidc", "service-principal", "managed-identity", "manual"],
+    "compliance_security.data_classification": ["public", "internal", "confidential", "restricted"],
+    "data_science.data_platform": ["fabric", "databricks", "synapse", "snowflake", "bigquery", "local-files"],
+    "data_science.experiment_tracking": ["mlflow", "azure-ml", "weights-and-biases", "none"],
+    "operational.observability_stack": ["app-insights", "grafana", "datadog", "prometheus", "dynatrace"],
+    "documentation.platform": ["in-repo", "separate-repo", "github-wiki", "ado-wiki", "confluence", "sharepoint", "notion", "none"],
+    "documentation.framework": ["arc42", "c4-only", "togaf", "4+1", "none"],
+    "documentation.diagram_convention": ["mermaid-c4", "drawio", "lucidchart", "plantuml"],
+    "documentation.adr.format": ["madr", "nygard", "none"],
+};
+
+function fieldHint(key, comment, value) {
+    const description = fieldDescription(key);
+    const text = [description || (comment ? "" : "No description is available for this field."), comment]
+        .filter(Boolean).join("\n").replace(/\n\s*\n/g, "\n");
+    const choices = [ENUMS, SELECT_CHOICES, SUGGESTED_CHOICES]
+        .find(group => Object.hasOwn(group, key))?.[key];
+    if (choices) {
+        const details = Object.hasOwn(OPTION_DETAILS, key) ? OPTION_DETAILS[key] : {};
+        const options = choices.map(choice => Object.hasOwn(details, choice) ? `${choice}: ${details[choice]}` : choice);
+        if (Object.hasOwn(SELECT_CHOICES, key) && typeof value === "string" && value && !choices.includes(value))
+            options.push("The existing unrecognized value is retained.");
+        const heading = Object.hasOwn(SUGGESTED_CHOICES, key) ? "Possible values (custom values allowed)" : "Possible values";
+        return `${text}\n\n${heading}:\n${options.join("\n")}`;
+    }
+    return typeof value === "boolean" ? `${text}\n\nPossible values: true or false.` : text;
+}
 
 export class ProfileError extends Error {
     constructor(code, message, status = 400) {
@@ -182,16 +227,21 @@ export function describeFields(text, baseText, template, exists, suggestions = {
         const original = base.getIn(keys, true);
         const hint = model.getIn(keys, true);
         const kind = isSeq(node) || isMap(node) ? "yaml" : value === null ? "nullable" : typeof value;
+        const fixedChoices = SELECT_CHOICES[key];
+        const choices = fixedChoices && typeof value === "string" && value && !fixedChoices.includes(value)
+            ? [...fixedChoices, value] : fixedChoices;
         let origin = empty(value) ? "Unknown" : exists && original ? "Existing profile" : "Template default";
         if (JSON.stringify(value) !== JSON.stringify(plain(original))) origin = "Edited";
         return {
             keys, key, kind, value: kind === "yaml" ? fragment(text, node) : value,
-            origin, required: REQUIRED.includes(key), choices: ENUMS[key],
+            origin, required: REQUIRED.includes(key), choices: ENUMS[key] ?? SUGGESTED_CHOICES[key] ?? choices,
+            allowCustom: Object.hasOwn(SUGGESTED_CHOICES, key),
             outOfTemplate: !!outOfTemplateRoot(model, keys),
-            hint: hint?.comment?.trim() || node?.comment?.trim() || "",
+            hint: fieldHint(key, hint?.comment?.trim() || node?.comment?.trim() || "", value),
             suggestion: suggestions[key],
             ...((key === "tech_stack.primary_languages" && isSeq(node)) ||
-                (key === "ai_copilot.approved_models" && (isSeq(node) || value === null)) ? { items: value ?? [] } : {}),
+                (key === "ai_copilot.approved_models" && (isSeq(node) || value === null)) ||
+                (isSeq(node) && value.every(item => typeof item === "string")) ? { items: value ?? [] } : {}),
             ...(isCommandKey(key) ? { command: true, argv: Array.isArray(value) ? value
                 : typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean) : [] } : {}),
         };
@@ -199,12 +249,12 @@ export function describeFields(text, baseText, template, exists, suggestions = {
     for (const { keys, node } of missingTemplateFields(text, template)) fields.push({
         keys, key: keys.join("."), kind: "missing", value: plain(node), required: REQUIRED.includes(keys.join(".")),
         origin: "Not in profile", outOfTemplate: false, templateDefault: plain(node),
-        hint: node?.comment?.replace(/\n\s*/g, "\n").trim() || "",
+        hint: fieldHint(keys.join("."), node?.comment?.replace(/\n\s*/g, "\n").trim() || "", plain(node)),
         suggestion: suggestions[keys.join(".")] });
     for (const key of REQUIRED) if (!fields.some(f => f.key === key))
         fields.push({ key, keys: key.split("."), kind: "missing", value: "", required: true,
             origin: "Unknown", outOfTemplate: false,
-            hint: "Missing key: add it in the YAML editor.", suggestion: suggestions[key] });
+            hint: fieldHint(key, "Missing key: add it in the YAML editor.", ""), suggestion: suggestions[key] });
     return fields;
 }
 
@@ -280,6 +330,71 @@ export function addApprovedModel(text, input) {
     if ((plain(node) ?? []).some(id => id.trim() === model))
         throw new ProfileError("duplicate_model", "This model ID is already approved in the profile.");
     return appendSequenceEntry(text, node, keys, model, JSON.stringify(model));
+}
+
+export function addStringItems(text, keys, input) {
+    if (!Array.isArray(keys) || !keys.length || keys.some(key => typeof key !== "string") ||
+        isCommandKey(keys.join(".")) || ["tech_stack.primary_languages", "ai_copilot.approved_models"].includes(keys.join(".")))
+        throw new ProfileError("invalid_field", "Use the dedicated editor for this field.");
+    if (!Array.isArray(input) || !input.length || input.some(item =>
+        typeof item !== "string" || !item.trim() || /[\x00-\x1f\x7f]/.test(item)))
+        throw new ProfileError("invalid_items", "Enter nonempty, single-line text for each item.");
+    const items = input.map(item => item.trim());
+    let result = text;
+    for (const item of items) {
+        const node = parseProfile(result).getIn(keys, true);
+        const existing = plain(node);
+        if (!isSeq(node) || !existing.every(value => typeof value === "string"))
+            throw new ProfileError("invalid_items", "Use the YAML editor for a list containing non-text values.");
+        if (existing.includes(item))
+            throw new ProfileError("duplicate_item", "Each item must be unique in the list.");
+        result = appendSequenceEntry(result, node, keys, item, JSON.stringify(item));
+    }
+    return result;
+}
+
+export function editStringItems(text, keys, removedIndices, additions) {
+    if (!Array.isArray(keys) || !keys.length || keys.some(key => typeof key !== "string") ||
+        isCommandKey(keys.join(".")) || ["tech_stack.primary_languages", "ai_copilot.approved_models"].includes(keys.join(".")))
+        throw new ProfileError("invalid_field", "Use the dedicated editor for this field.");
+    const node = parseProfile(text).getIn(keys, true);
+    if (!isSeq(node) || !plain(node).every(value => typeof value === "string"))
+        throw new ProfileError("invalid_items", "Use the YAML editor for a list containing non-text values.");
+    if (!Array.isArray(removedIndices) || removedIndices.some(index =>
+        !Number.isSafeInteger(index) || index < 0 || index >= node.items.length) ||
+        new Set(removedIndices).size !== removedIndices.length || !Array.isArray(additions))
+        throw new ProfileError("invalid_items", "Invalid item changes.");
+
+    let result = text;
+    for (const index of [...removedIndices].sort((a, b) => b - a)) {
+        const seq = parseProfile(result).getIn(keys, true);
+        const item = seq.items[index];
+        const expected = plain(seq).filter((_, itemIndex) => itemIndex !== index);
+        if (seq.flow) {
+            const tokens = seq.srcToken;
+            const comma = (index > 0 ? tokens.items[index].start : tokens.items[1]?.start ?? tokens.end)
+                .find(token => token.type === "comma");
+            const ranges = [[item.range[0], item.range[1]], ...(comma ? [[comma.offset, comma.offset + 1]] : [])];
+            for (const [start, end] of ranges.sort((a, b) => b[0] - a[0]))
+                result = result.slice(0, start) + result.slice(end);
+        } else {
+            const token = seq.srcToken.items[index].start.find(part => part.type === "seq-item-ind");
+            if (!token || item.srcToken?.props?.some(part => part.type === "comment"))
+                throw new ProfileError("manual_edit", "Edit this commented item in the YAML view to preserve its comments.");
+            const removed = result.slice(token.offset, item.range[1]);
+            const replacement = expected.length ? (removed.endsWith("\n") ? "\n" : "") : "[]";
+            result = result.slice(0, token.offset) + replacement + result.slice(item.range[1]);
+        }
+        let actual;
+        try { actual = plain(parseProfile(result).getIn(keys, true)); }
+        catch (error) {
+            if (!(error instanceof ProfileError)) throw error;
+            throw new ProfileError("manual_edit", "Edit this list in the YAML view to preserve its structure.");
+        }
+        if (JSON.stringify(actual) !== JSON.stringify(expected))
+            throw new ProfileError("manual_edit", "Edit this list in the YAML view to preserve its structure.");
+    }
+    return additions.length ? addStringItems(result, keys, additions) : result;
 }
 
 function appendSequenceEntry(text, node, keys, value, entry) {
@@ -382,21 +497,44 @@ export function removeOutOfTemplate(text, template, requested) {
         throw new ProfileError("invalid_field", "Select at least one field to remove.");
     const doc = parseProfile(text);
     const model = parseProfile(template);
-    const roots = new Map();
+    const selected = new Map();
     for (const keys of requested) {
         const root = outOfTemplateRoot(model, keys);
         if (!root || !doc.hasIn(keys))
             throw new ProfileError("invalid_field", `${keys.join(".")} is not a field outside the current template.`);
-        roots.set(root.join("\u0000"), root);
+        selected.set(keys.join("\u0000"), keys);
     }
+    const requestedPaths = [...selected.values()];
+    if (requestedPaths.some(path => requestedPaths.some(other => other.length > path.length &&
+        path.every((part, index) => other[index] === part))))
+        throw new ProfileError("invalid_field", "Select fields without overlapping parent mappings.");
+    const selectedLeaves = new Set(selected.keys());
+    const removableMappings = entries(doc.contents)
+        .filter(({ keys, node }) => keys.length && isMap(node) &&
+            outOfTemplateRoot(model, keys))
+        .filter(({ keys, node }) => {
+            const descendants = leaves(node).map(field => [...keys, ...field.keys]);
+            return descendants.length > 0 &&
+                descendants.every(path => selectedLeaves.has(path.join("\u0000")));
+        })
+        .map(({ keys }) => keys)
+        .sort((a, b) => a.length - b.length);
+    const collapsed = removableMappings.filter(path => !removableMappings.some(other =>
+        other.length < path.length && other.every((part, index) => path[index] === part)));
+    const paths = [
+        ...[...selected.values()].filter(path => !collapsed.some(root =>
+            root.length <= path.length && root.every((part, index) => path[index] === part))),
+        ...collapsed,
+    ];
     const expected = parseProfile(text);
+    const selectedPaths = new Set(paths.map(path => path.join("\u0000")));
     const ranges = [];
-    for (const root of roots.values()) {
-        expected.deleteIn(root);
-        const parent = mapAt(doc, root.slice(0, -1));
-        const label = root.join(".");
-        const pair = blockPair(text, parent, root.at(-1), label);
-        if (parent.items.every(p => roots.has([...root.slice(0, -1), p.key.value].join("\u0000"))))
+    for (const keys of paths) {
+        expected.deleteIn(keys);
+        const parent = mapAt(doc, keys.slice(0, -1));
+        const label = keys.join(".");
+        const pair = blockPair(text, parent, keys.at(-1), label);
+        if (parent.items.every(p => selectedPaths.has([...keys.slice(0, -1), p.key.value].join("\u0000"))))
             throw new ProfileError("manual_edit", `Removing ${label} would empty its parent mapping; edit it in the YAML view.`);
         ranges.push([lineStart(text, pair.key.range[0]), pairEnd(text, pair)]);
     }

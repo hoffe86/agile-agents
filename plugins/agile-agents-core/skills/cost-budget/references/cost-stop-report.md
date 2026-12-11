@@ -7,7 +7,7 @@ breach details in the final report.
 
 Every number here comes from `collect-usage.py`, which reads the runtime's own usage store. Do **not** hand-fill any figure — an agent cannot observe its own consumption, so a hand-written number is a guess dressed as a measurement. If the collector exits 3 (telemetry unavailable) there is no breach to report: that is a tooling failure, and the run continues with a warning.
 
-Only tokens, AIU, and rated USD can breach this gate. `max_minutes_per_run`
+Only AIU can breach this gate. `max_minutes_per_run`
 is an informational planning value, not an enforced deadline or a stop-report
 metric. Summed call `duration_ms` is not elapsed wall-clock runtime; it omits
 idle time and can double-count overlapping calls.
@@ -19,11 +19,10 @@ idle time and can double-count overlapping calls.
 
 **Run ID:** `<run-id>`
 **Envelope breached:** `<per_phase | per_run>`  (`<phase-name>` if per_phase)
-**Metric:** `<aiu | tokens | usd>`
+**Metric:** `aiu`
 **Limit:**   <limit>
 **Actual:**  <actual>
 **Over by:** <percent_over>%  (threshold to halt: ≥ 10%)
-**In USD:**  <usd, or "unmetered — no `cost_envelope.usd_per_aiu` rate set">
 
 ### Breakdown (measured, from the runtime usage store)
 
@@ -55,7 +54,6 @@ Do **not** auto-retry. The same prompt with the same agents is overwhelmingly li
 **Limit:**   8,000
 **Actual:**  11,400
 **Over by:** 42.5%  (threshold to halt: ≥ 10%)
-**In USD:**  unmetered — no `cost_envelope.usd_per_aiu` rate set
 
 ### Breakdown (measured, from the runtime usage store)
 

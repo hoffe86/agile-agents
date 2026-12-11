@@ -6,6 +6,8 @@ import { runInNewContext } from "node:vm";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { commands, unavailableReason } from "../commands.mjs";
+import { createChoiceControl } from "../choice-control.mjs";
 
 // Only the host SDK boundary is replaced; copied plugin code, YAML and generators run unchanged.
 const sdk = `data:text/javascript,${encodeURIComponent(`
@@ -34,6 +36,27 @@ backlog: { platform: none }
 tech_stack: { primary_languages: [python], test_discipline: test-after }
 infrastructure: { deploy_verify: "off" }
 `;
+
+test("the Commands toolbar button is icon-only and retains its accessible label", async () => {
+    const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
+    const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
+    const button = html.match(/<button id="commands"[^>]*>[\s\S]*?<\/button>/)?.[0];
+    assert.ok(button);
+    assert.match(button, /aria-label="Commands"/);
+    assert.match(button, /title="Commands"/);
+    assert.match(button, /<svg\b[^>]*aria-hidden="true"/);
+    assert.equal(button.replace(/<svg\b[\s\S]*?<\/svg>/, "").replace(/<[^>]+>/g, "").trim(), "");
+    assert.match(css, /#commands\s*\{[^}]*width:\s*44px\s*;/);
+});
+
+test("the field search reserves space for its non-interactive icon", async () => {
+    const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
+    const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
+    assert.match(html, /<label class="search" for="search">[\s\S]*?<svg\b[^>]*aria-hidden="true"[\s\S]*?<input id="search"/);
+    assert.match(css, /\.search\s*\{[^}]*position:\s*relative\s*;/);
+    assert.match(css, /\.search svg\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;/);
+    assert.match(css, /\.search input\[type="search"\]\s*\{[^}]*padding-inline-start:\s*38px;/);
+});
 
 async function fixture(t, { restore = false, prepare } = {}) {
     const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "installed-profile-canvas-"));
@@ -89,6 +112,385 @@ async function fixture(t, { restore = false, prepare } = {}) {
         },
     };
 }
+
+test("the installed canvas serves Monaco and its assets locally under the restrictive policy", async t => {
+    const { open } = await fixture(t);
+    const panel = await open("monaco-assets");
+    const origin = new URL(panel.url).origin;
+    const page = await fetch(origin);
+    const policy = page.headers.get("content-security-policy");
+    assert.match(policy, /font-src 'self'/);
+    assert.match(policy, /worker-src 'self'/);
+    assert.match(policy, /script-src 'self'/);
+    for (const [file, type] of [
+        ["monaco.js", "text/javascript"], ["monaco-worker.js", "text/javascript"],
+        ["monaco.css", "text/css"], ["monaco-codicon.ttf", "font/ttf"],
+    ]) {
+        const response = await fetch(`${origin}/${file}`);
+        assert.equal(response.status, 200, file);
+        assert.match(response.headers.get("content-type"), new RegExp(`^${type}`));
+        const content = Buffer.from(await response.arrayBuffer());
+        assert.ok(content.byteLength > 0, file);
+        if (file === "monaco.js") {
+            const versions = [...content.toString().matchAll(/@license DOMPurify (\d+)\.(\d+)\.(\d+)/g)];
+            assert.equal(versions.length, 1, "the shipped bundle must contain one DOMPurify version");
+            const [, major, minor] = versions[0].map(Number);
+            assert.ok(major > 3 || (major === 3 && minor >= 5), "DOMPurify must be at least 3.5.0");
+        }
+    }
+    assert.equal((await fetch(`${origin}/monaco.LICENSE`)).status, 401);
+});
+
+test("the installed client edits items and keeps YAML changes in the session draft", async t => {
+    const legacy = `${valid.replace('location: "docs/"', 'location: "docs/", platform: in-repo')
+        .replace("primary_languages:", "frameworks: [one, two], primary_languages:")
+        .replace("project_name: consumer", 'project_name: consumer, codename: ""')}engagement_context:\n  preserve: "needed value"\n  remove: "not needed"\n`;
+    const { consumer, open } = await fixture(t, {
+        prepare: async ({ consumer }) => {
+            await fs.mkdir(path.join(consumer, ".github"));
+            await fs.writeFile(path.join(consumer, ".github/solution-profile.yaml"), legacy);
+        },
+    });
+    const panel = await open("cleanup-journey");
+    const address = new URL(panel.url);
+    const [appResponse, pageResponse, choiceResponse] = await Promise.all([
+        fetch(`${address.origin}/app.js`), fetch(`${address.origin}/`),
+        fetch(`${address.origin}/choice-control.mjs`),
+    ]);
+    assert.equal(appResponse.status, 200);
+    assert.equal(pageResponse.status, 200);
+    assert.equal(choiceResponse.status, 200);
+    const [app, page] = await Promise.all([appResponse.text(), pageResponse.text()]);
+    const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => id);
+    const allNodes = new Set();
+    const handlers = new Map();
+    let activeElement;
+    const setConnected = (node, connected) => {
+        node.isConnected = connected;
+        node.children.forEach(child => setConnected(child, connected));
+    };
+    const matches = (node, selector) => selector.split(",").some(part => {
+        const query = part.trim();
+        const tag = query.match(/^[a-z]+/i)?.[0];
+        if (tag && node.tagName !== tag.toUpperCase()) return false;
+        if ([...query.matchAll(/\.([\w-]+)/g)].some(([, name]) => !node.classList.contains(name))) return false;
+        for (const [, name, expected] of query.matchAll(/\[([\w-]+)(?:=["']?([^"'\]]+)["']?)?\]/g)) {
+            const value = name.startsWith("data-")
+                ? node.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())]
+                : node.getAttribute(name);
+            if (value === undefined || (expected && String(value) !== expected)) return false;
+        }
+        if (query.includes(":checked") && !node.checked) return false;
+        if (query.includes(":disabled") && !node.disabled) return false;
+        return true;
+    });
+    const makeNode = tag => {
+        const attributes = new Map();
+        const classes = new Set();
+        const node = {
+            tagName: tag.toUpperCase(), dataset: {}, children: [], style: {}, events: {}, isConnected: false,
+            disabled: false, value: "", checked: false, open: false, hidden: false,
+            scrollWidth: 0, clientWidth: 0, offsetWidth: 0,
+            classList: {
+                add: (...names) => names.forEach(name => classes.add(name)),
+                remove: (...names) => names.forEach(name => classes.delete(name)),
+                contains: name => classes.has(name),
+                toggle: (name, force = !classes.has(name)) => {
+                    if (force) classes.add(name); else classes.delete(name);
+                    return force;
+                },
+            },
+            get className() { return [...classes].join(" "); },
+            set className(value) { classes.clear(); value.split(/\s+/).filter(Boolean).forEach(name => classes.add(name)); },
+            get childElementCount() { return this.children.length; },
+            append(...children) {
+                for (const child of children) {
+                    child.parentNode = this;
+                    setConnected(child, this.isConnected);
+                    this.children.push(child);
+                }
+            },
+            replaceChildren(...children) {
+                this.children.forEach(child => { child.parentNode = undefined; setConnected(child, false); });
+                this.children = [];
+                this.append(...children);
+            },
+            addEventListener(type, handler) { this.events[type] = handler; handlers.set(`${this.id}:${type}`, handler); },
+            dispatchEvent(event) { handlers.get(`${this.id}:${event.type}`)?.(event); },
+            querySelectorAll(selector) {
+                const descendants = parent => parent.children.flatMap(child => [child, ...descendants(child)]);
+                return descendants(this).filter(child => child.isConnected && matches(child, selector));
+            },
+            querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
+            setAttribute(name, value) { attributes.set(name, String(value)); },
+            removeAttribute(name) { attributes.delete(name); },
+            getAttribute(name) {
+                if (attributes.has(name)) return attributes.get(name);
+                if (name.startsWith("data-")) {
+                    return this.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
+                }
+                return this[name] === undefined ? undefined : String(this[name]);
+            },
+            focus() { activeElement = this; },
+            showModal() { this.open = true; },
+            close() { this.open = false; },
+            reset() {},
+        };
+        allNodes.add(node);
+        return node;
+    };
+    const nodes = Object.fromEntries(ids.map(id => [id, Object.assign(makeNode("div"), { id, isConnected: true })]));
+    Object.assign(nodes.save, { tagName: "BUTTON", dataset: { action: "save" } });
+    Object.assign(nodes["apply-yaml"], { tagName: "BUTTON", dataset: { action: "apply-yaml" } });
+    const toolbar = makeNode("header");
+    toolbar.className = "toolbar-shell";
+    toolbar.isConnected = true;
+    const document = {
+        activeElement,
+        documentElement: { style: {} },
+        getElementById: id => nodes[id] ?? Object.assign(makeNode("div"), { id, isConnected: true }),
+        createElement: makeNode,
+        querySelector(selector) {
+            if (selector === ".toolbar-shell") return toolbar;
+            return [...allNodes].find(node => node.isConnected && matches(node, selector)) ?? null;
+        },
+        querySelectorAll: selector => [...allNodes].filter(node => node.isConnected && matches(node, selector)),
+        addEventListener() {},
+    };
+    let editorText;
+    let onEditorChange;
+    let editorOptions;
+    let failEditorLoad = true;
+    let confirmReload = false;
+    const context = {
+        commands, unavailableReason, createChoiceControl, document, location: address,
+        sessionStorage: { getItem() { return null; }, setItem() {} },
+        window: { addEventListener(name, handler) { handlers.set(`window:${name}`, handler); } },
+        fetch: (url, options) => fetch(new URL(url, address), options),
+        AbortSignal,
+        CSS: { escape: value => value },
+        ResizeObserver: class { observe() {} },
+        getComputedStyle: () => ({ columnGap: "0px" }),
+        requestAnimationFrame: () => 0,
+        cancelAnimationFrame() {},
+        confirm: () => confirmReload,
+        Event: class { constructor(type) { this.type = type; } },
+        matchMedia: () => ({ matches: false, addEventListener() {} }),
+        loadMonaco: async () => {
+            if (failEditorLoad) throw new Error("Editor unavailable");
+            return { editor: {
+            create(_node, options) {
+                editorOptions = options;
+                editorText = options.value;
+                return {
+                    getValue: () => editorText,
+                    setValue(value) { editorText = value; onEditorChange(); },
+                    onDidChangeModelContent(handler) { onEditorChange = handler; },
+                    updateOptions() {},
+                    layout() {},
+                };
+            },
+            setTheme() {},
+            } };
+        },
+    };
+    document.activeElement = nodes["review-unused-fields"];
+    const client = app.replace(/^import \{ commands, unavailableReason \} from "\.\/commands\.mjs";\s*/, "")
+        .replace(/^import \{ createChoiceControl \} from "\.\/choice-control\.mjs";\s*/, "")
+        .replace('import("./monaco.js")', "loadMonaco()");
+    await runInNewContext(`(async () => { ${client}\nglobalThis.runCommand = runCommand; })()`, context);
+
+    const assertStartupWarning = () => assert.ok(nodes.issues.children.some(item =>
+        item.textContent.includes("testing.smoke — Startup is not verified.")));
+    assertStartupWarning();
+    assert.equal(nodes["cleanup-notice"].hidden, false);
+    assert.match(nodes["cleanup-notice-message"].textContent, /preserve anything you still need before selecting fields to remove/);
+    assert.doesNotMatch(nodes["cleanup-notice-message"].textContent, /not used by the plugin/);
+    assert.equal((await request(panel.url, "state")).fields.filter(field => field.outOfTemplate).length, 2);
+
+    const tabs = nodes.fields.querySelectorAll("[role=tab]");
+    const alternateTab = tabs.find(tab => tab.getAttribute("aria-selected") !== "true");
+    assert.ok(alternateTab, "fixture should expose multiple profile tabs");
+    handlers.get("fields:click")({ target: { closest: () => alternateTab } });
+    assert.ok(nodes.fields.querySelectorAll("[role=tab]").some(tab =>
+        tab.dataset.tab === alternateTab.dataset.tab && tab.getAttribute("aria-selected") === "true"));
+    assertStartupWarning();
+    nodes.search.value = "solution_context.solution_type";
+    handlers.get("search:input")();
+    assertStartupWarning();
+    assert.equal(nodes["cleanup-notice"].hidden, false);
+    assert.match(nodes["cleanup-notice-message"].textContent, /2 profile fields are outside the current template/);
+
+    nodes["review-unused-fields"].focus();
+    await handlers.get("review-unused-fields:click")();
+    assert.equal(nodes["cleanup-dialog"].open, true);
+    const checkboxes = nodes["cleanup-list"].querySelectorAll("input[type=checkbox]");
+    assert.equal(checkboxes.length, 2);
+    assert.equal(checkboxes.some(box => box.checked), false);
+    assert.equal(nodes["confirm-cleanup"].disabled, true);
+    assert.equal(nodes["confirm-cleanup"].textContent, "Remove 0 selected");
+
+    checkboxes.find(box => box.dataset.cleanupIndex === "1").checked = true;
+    handlers.get("cleanup-list:change")();
+    await handlers.get("cleanup-form:submit")({ preventDefault() {} });
+
+    assert.equal(nodes["cleanup-dialog"].open, false, nodes.error.textContent);
+    assert.equal(activeElement, nodes["review-unused-fields"]);
+    const updated = await request(panel.url, "state");
+    assert.equal(updated.text.includes('preserve: "needed value"'), true);
+    assert.equal(updated.text.includes('remove: "not needed"'), false);
+    assert.equal(updated.dirty, true);
+    assertStartupWarning();
+    assert.equal(nodes["cleanup-notice"].hidden, false);
+    assert.match(nodes["cleanup-notice-message"].textContent, /1 profile field is outside the current template/);
+    assert.equal(updated.fields.filter(field => field.outOfTemplate).length, 1);
+
+    nodes.search.value = "documentation.platform";
+    handlers.get("search:input")();
+    let choice = nodes.fields.querySelector(".choice-select");
+    choice.value = "__custom__";
+    choice.events.change();
+    assert.equal(nodes.save.disabled, true);
+    assert.match(nodes["save-hint"].textContent, /documentation\.platform/);
+    let unloadPrevented = false;
+    handlers.get("window:beforeunload")({ preventDefault() { unloadPrevented = true; } });
+    assert.equal(unloadPrevented, true);
+    await context.runCommand("reload-view");
+    assert.equal(nodes.save.disabled, true);
+    await context.runCommand("save");
+    assert.equal(nodes["save-dialog"].open, false);
+    await context.runCommand("changes");
+    assert.equal(nodes["changes-view"].hidden, true);
+    let customInput = nodes.fields.querySelector(".choice-input");
+    customInput.value = "bad\u0085value";
+    customInput.events.input();
+    customInput.events.change();
+    assert.equal(customInput.getAttribute("aria-invalid"), "true");
+    assert.equal(nodes.save.disabled, true);
+    await handlers.get("save-form:submit")({ preventDefault() {} });
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+    nodes.search.value = "identity.project_name";
+    handlers.get("search:input")();
+    assert.equal(nodes.save.disabled, true);
+    nodes.search.value = "documentation.platform";
+    handlers.get("search:input")();
+    customInput = nodes.fields.querySelector(".choice-input");
+    assert.equal(customInput.value, "bad\u0085value");
+    assert.equal(customInput.getAttribute("aria-invalid"), "true");
+    customInput.value = "custom platform";
+    customInput.events.input();
+    await customInput.events.change();
+    assert.equal(nodes.save.disabled, false);
+    assert.equal((await request(panel.url, "state")).fields.find(field => field.key === "documentation.platform").value, "custom platform");
+    choice = nodes.fields.querySelector(".choice-select");
+    customInput = nodes.fields.querySelector(".choice-input");
+    customInput.value = "unfinished";
+    customInput.events.input();
+    assert.equal(nodes.save.disabled, true);
+    choice.value = "in-repo";
+    await choice.events.change();
+    assert.equal(nodes.save.disabled, false);
+    assert.equal((await request(panel.url, "state")).fields.find(field => field.key === "documentation.platform").value, "in-repo");
+    unloadPrevented = false;
+    handlers.get("window:beforeunload")({ preventDefault() { unloadPrevented = true; } });
+    assert.equal(unloadPrevented, false);
+    choice = nodes.fields.querySelector(".choice-select");
+    choice.value = "__custom__";
+    choice.events.change();
+    assert.equal(nodes.save.disabled, true);
+    confirmReload = true;
+    await context.runCommand("reload-view");
+    confirmReload = false;
+    assert.equal(nodes.save.disabled, false);
+    assert.equal((await request(panel.url, "state")).fields.find(field => field.key === "documentation.platform").value, "in-repo");
+
+    nodes["review-unused-fields"].focus();
+    await handlers.get("review-unused-fields:click")();
+    const remaining = nodes["cleanup-list"].querySelectorAll("input[type=checkbox]");
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].checked, false);
+    remaining[0].checked = true;
+    handlers.get("cleanup-list:change")();
+    await handlers.get("cleanup-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["cleanup-notice"].hidden, true);
+    assert.equal((await request(panel.url, "state")).fields.filter(field => field.outOfTemplate).length, 0);
+
+    nodes.search.value = "tech_stack.frameworks";
+    handlers.get("search:input")();
+    const fieldHead = nodes.fields.querySelector(".field-head");
+    assert.equal(fieldHead.children[0].tagName, "LABEL");
+    assert.match(fieldHead.querySelector(".help-tip").textContent, /Application frameworks used by the solution/);
+    const status = fieldHead.querySelector(".status-badge");
+    const statusTip = fieldHead.querySelector(".status-tip");
+    assert.equal(status.textContent, "Existing profile");
+    assert.equal(status.tabIndex, 0);
+    assert.equal(status.getAttribute("aria-describedby"), statusTip.id);
+    assert.match(statusTip.textContent, /existing profile.*not changed/i);
+    assert.equal(statusTip.getAttribute("role"), "tooltip");
+    status.events.keydown({ key: "Escape", stopPropagation() {} });
+    assert.equal(fieldHead.classList.contains("tip-dismissed"), true);
+    status.events.blur();
+    assert.equal(fieldHead.classList.contains("tip-dismissed"), false);
+    nodes.fields.querySelector(".add-items").events.click();
+    assert.equal(nodes["items-dialog"].open, true);
+    let tags = nodes["items-list"].querySelectorAll("button");
+    assert.deepEqual(tags.map(tag => tag.textContent), ["one ×", "two ×"]);
+    tags[0].events.click();
+    assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["one", "two"]);
+    nodes["item-input"].value = "two";
+    handlers.get("add-item:click")();
+    assert.match(nodes["items-error"].textContent, /already in the list/);
+    await handlers.get("items-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["items-dialog"].open, true);
+    assert.match(nodes["items-error"].textContent, /Add the typed item/);
+    nodes["item-input"].value = "three";
+    handlers.get("add-item:click")();
+    tags = nodes["items-list"].querySelectorAll("button");
+    assert.deepEqual(tags.map(tag => tag.textContent), ["two ×", "three ×"]);
+    await handlers.get("items-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["items-dialog"].open, false, nodes["items-error"].textContent);
+    assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["two", "three"]);
+    assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Edited");
+    assert.match(nodes.fields.querySelector(".status-tip").textContent, /differs from the original/i);
+
+    nodes.fields.querySelector(".add-items").events.click();
+    nodes["items-list"].querySelectorAll("button")[0].events.click();
+    handlers.get("cancel-items:click")();
+    assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["two", "three"]);
+
+    nodes.search.value = "identity.codename";
+    handlers.get("search:input")();
+    assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Unknown");
+    assert.match(nodes.fields.querySelector(".status-tip").textContent, /empty or has not been provided/);
+    nodes.search.value = "tech_stack.coverage_threshold";
+    handlers.get("search:input")();
+    assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Not in profile");
+    assert.match(nodes.fields.querySelector(".status-tip").textContent, /not present in the current draft/);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+
+    await context.runCommand("yaml");
+    await Promise.resolve();
+    assert.match(nodes.error.textContent, /plain YAML editor remains available/);
+    assert.equal(nodes.yaml.hidden, false);
+    failEditorLoad = false;
+    await context.runCommand("form");
+    await context.runCommand("yaml");
+    await Promise.resolve();
+    assert.equal(editorOptions.language, "yaml");
+    assert.equal(editorOptions.tabFocusMode, true);
+    assert.equal(nodes.error.hidden, true);
+    editorText = `# kept in the editor\n${editorText}`;
+    onEditorChange();
+    assert.equal(nodes["apply-yaml"].disabled, false);
+    assert.equal(nodes.save.disabled, true);
+    await context.runCommand("form");
+    await context.runCommand("yaml");
+    assert.match(nodes.yaml.value, /^# kept in the editor/);
+    await context.runCommand("apply-yaml");
+    assert.match((await request(panel.url, "state")).text, /^# kept in the editor/);
+    assert.equal(nodes["apply-yaml"].disabled, true);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+});
 
 async function request(url, operation, input) {
     const address = new URL(url);

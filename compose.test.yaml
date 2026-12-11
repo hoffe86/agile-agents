@@ -1,0 +1,20 @@
+services:
+  test:
+    build:
+      context: .
+      dockerfile: docker/test/Dockerfile
+    platform: linux/amd64
+    network_mode: none
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - .:/repo:ro
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=1777
+    entrypoint: ["/bin/bash", "-euc"]
+    command:
+      - |
+        exec bash plugins/agile-agents-core/skills/test-bar-gate/scripts/run-gate.sh --profile .github/solution-profile.yaml

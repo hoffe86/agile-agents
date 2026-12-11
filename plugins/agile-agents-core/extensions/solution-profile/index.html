@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Solution profile</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/monaco.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -28,9 +29,8 @@
         </summary>
         <div id="view-actions" class="options-panel views-panel" role="group" aria-label="Views"></div>
       </details>
-      <button id="commands" type="button" aria-haspopup="dialog">
+      <button id="commands" type="button" aria-haspopup="dialog" aria-label="Commands" title="Commands">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 7 5 5-5 5M13 17h6"/></svg>
-        Commands
       </button>
       <details id="options" class="options">
         <summary aria-label="More options" title="More options">
@@ -58,6 +58,10 @@
     <p id="message" role="status" aria-live="polite"></p>
     <h2 id="view-title" tabindex="-1">Fields</h2>
     <section id="form-view" aria-label="Profile fields">
+      <aside id="cleanup-notice" class="notice cleanup-notice" role="status" hidden>
+        <p id="cleanup-notice-message"></p>
+        <button id="review-unused-fields" type="button">Review unused fields</button>
+      </aside>
       <div id="fields"></div>
     </section>
     <section id="yaml-view" aria-label="YAML editor" hidden>
@@ -65,6 +69,7 @@
       <p class="muted">Preserve comments and unfamiliar keys. Missing fields can be added here.
         Apply edits to the draft before reviewing or saving.</p>
       <textarea id="yaml" spellcheck="false" rows="28"></textarea>
+      <div id="yaml-editor" hidden></div>
       <button id="apply-yaml" data-action="apply-yaml" type="button" disabled>Apply YAML to draft</button>
     </section>
     <section id="changes-view" aria-label="Change review" hidden>
@@ -156,6 +161,29 @@
       <div class="dialog-actions">
         <button id="cancel-language" type="button">Cancel</button>
         <button type="submit" class="primary">Add to draft</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="items-dialog" aria-labelledby="items-title" aria-describedby="items-description">
+    <form id="items-form">
+      <div class="dialog-heading">
+        <h2 id="items-title">Edit items</h2>
+        <button id="close-items" type="button" aria-label="Close items dialog">Close</button>
+      </div>
+      <p class="muted" id="items-description"><span id="items-path" class="path"></span>Select an item to remove it. Use + to add an item.</p>
+      <fieldset class="command-args">
+        <legend>Items</legend>
+        <ul id="items-list" class="tags"></ul>
+        <label for="item-input">New item</label>
+        <div class="item-add-row">
+          <input id="item-input" type="text" autocomplete="off">
+          <button id="add-item" type="button" aria-label="Add item">+</button>
+        </div>
+      </fieldset>
+      <p id="items-error" class="field-error" role="alert" tabindex="-1" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancel-items" type="button">Cancel</button>
+        <button type="submit" class="primary">Apply to draft</button>
       </div>
     </form>
   </dialog>

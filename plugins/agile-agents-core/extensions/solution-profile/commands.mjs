@@ -10,7 +10,7 @@ export const commands = [
     { id: "discard", label: "Discard draft and reload disk", group: "Disk and recovery", danger: true },
 ];
 
-export function unavailableReason(id, { state, busy, yamlChanged, reviewedHash }) {
+export function unavailableReason(id, { state, busy, yamlChanged, reviewedHash, pendingCustom }) {
     if (!state) return "Wait for the profile to load.";
     if (busy) return "Wait for the current operation to finish.";
     if (id === "apply-yaml") return yamlChanged ? "" : "There are no unapplied YAML edits.";
@@ -18,7 +18,9 @@ export function unavailableReason(id, { state, busy, yamlChanged, reviewedHash }
         if (!state.fields?.some(field => field.outOfTemplate)) return "No fields outside the current template.";
         return yamlChanged ? "Apply your YAML edits to the draft first." : "";
     }
-    if (id !== "save" && id !== "confirm-save") return "";
+    if (id !== "save" && id !== "confirm-save" && id !== "changes") return "";
+    if (pendingCustom) return `Resolve or abandon the custom value for ${pendingCustom} first.`;
+    if (id === "changes") return "";
     if (yamlChanged) return "Apply your YAML edits to the draft first.";
     if (!state.dirty && !["failed", "pending"].includes(state.generation?.status))
         return "Profile matches the saved snapshot.";

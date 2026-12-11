@@ -1,0 +1,7 @@
+**
+!pyproject.toml
+!uv.lock
+!docs/
+!docs/site/
+!docs/site/package.json
+!docs/site/package-lock.json

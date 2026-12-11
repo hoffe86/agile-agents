@@ -185,9 +185,9 @@ If something load-bearing is genuinely ambiguous — it changes what gets delive
    that boundary on every cost collection, including completion and resume;
    never replace it with the current time or a transient shell variable.
 2. **Load the cost envelope** from `solution-profile.yaml: cost_envelope`. Apply the gate logic from the `cost-budget` skill:
-   - Envelope **missing** AND `engagement_context.engagement_type == external-project` → halt with `ask_user`; emit `run_complete` with `outcome=fail`, termination reason, and explicit cost-summary state.
-   - Envelope missing on `internal` / `experiment` / `template` → warn ("⚠️ No `cost_envelope` set — run will not be cost-gated") and continue.
-   - Envelope present → record `max_aiu_per_run`, `max_aiu_per_phase`, `max_tokens_per_run` and any per-phase overrides into a budget tracker for use at every stage transition. Gate on AIU or tokens; `max_usd_*` is inert unless `usd_per_aiu` supplies a rate, and an unrated run must report USD as *unmetered*, never `0.00`.
+   - Envelope **missing** AND `solution_context.solution_type == customer` → halt with `ask_user`; emit `run_complete` with `outcome=fail`, termination reason, and explicit cost-summary state.
+   - Envelope missing for any other or unset solution type → warn ("⚠️ No `cost_envelope` set — run will not be cost-gated") and continue.
+   - Envelope present → record `max_aiu_per_run`, `max_aiu_per_phase` and any per-phase overrides into a budget tracker for use at every stage transition. Gate on AIU; report USD as *unmetered*, never `0.00`.
 
 ### Stage 1 — Research & verification (RPI: Research)
 
@@ -640,7 +640,10 @@ These two concerns ride alongside every stage transition above. They are not sta
   telemetry or invalid metering configuration: warn, record the reason, and
   continue without claiming cost verification. Never auto-retry a breach.
 
-The cost gate is non-negotiable on `engagement_type=external-project` runs. On `internal` / `experiment` runs without an envelope the checkpoint is skipped — the Stage 0 warning already informed the user.
+Customer runs require a declared envelope, but not active caps: an explicit
+`enabled: false` disables gating, and unset run or phase caps are not inferred.
+For other or unset solution types without an envelope the checkpoint is skipped
+after the Stage 0 warning.
 
 ## Cross-stage context passing
 

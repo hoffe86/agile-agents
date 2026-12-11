@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -149,9 +150,47 @@ class EvalCustomWorkflowTests(unittest.TestCase):
         for job in self.jobs.values():
             for step in job["steps"]:
                 if "uses" in step:
-                    self.assertRegex(step["uses"], r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
+                    if step["uses"] != "./.github/actions/setup-eval":
+                        self.assertRegex(step["uses"], r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
                 if step.get("uses", "").startswith("actions/checkout@"):
                     self.assertEqual(step["with"]["persist-credentials"], "false")
+
+    def test_agent_jobs_install_copilot_cli_from_committed_lockfile(self):
+        cli_root = Path("eval/pipeline/custom-eval/copilot-cli")
+        manifest = json.loads((ROOT / cli_root / "package.json").read_text(encoding="utf-8"))
+        lock = json.loads((ROOT / cli_root / "package-lock.json").read_text(encoding="utf-8"))
+        version = self.wf["env"]["COPILOT_CLI_VERSION"]
+        self.assertEqual(manifest["dependencies"]["@github/copilot"], version)
+        self.assertEqual(lock["packages"][""]["dependencies"]["@github/copilot"], version)
+        cli_package = lock["packages"]["node_modules/@github/copilot"]
+        self.assertEqual(cli_package["version"], version)
+        self.assertTrue(cli_package.get("integrity"))
+        optional_dependencies = cli_package.get("optionalDependencies", {})
+        for dependency in {
+            **cli_package.get("dependencies", {}),
+            **optional_dependencies,
+        }:
+            locked_package = lock["packages"].get(f"node_modules/{dependency}")
+            with self.subTest(dependency=dependency):
+                self.assertIsNotNone(locked_package)
+                if dependency in optional_dependencies:
+                    self.assertEqual(
+                        locked_package["version"],
+                        optional_dependencies[dependency],
+                    )
+                self.assertTrue(locked_package.get("integrity"))
+        for job_name in ("plan", "implement"):
+            install = _steps(self.jobs[job_name])["Install locked Copilot CLI"]["run"]
+            self.assertIn(
+                "npm ci --prefix eval/pipeline/custom-eval/copilot-cli",
+                install,
+            )
+            self.assertIn(
+                'echo "$GITHUB_WORKSPACE/eval/pipeline/custom-eval/copilot-cli/node_modules/.bin" '
+                '>> "$GITHUB_PATH"',
+                install,
+            )
+            self.assertNotIn("npm install --global", install)
 
     def test_no_input_is_interpolated_into_a_script(self):
         for job in self.jobs.values():
@@ -241,44 +280,38 @@ class EvalCustomWorkflowTests(unittest.TestCase):
         self.assertNotIn("actionlint", json.dumps(self.jobs["score"]))
 
     def test_python_task_tools_are_pinned_and_only_in_agent_jobs(self):
-        body = None
         for name, phase in (
             ("plan", "Phase 1 - run dev-lead up to the plan gate"),
             ("implement", "Phase 2 - resume the same session with the recorded approval"),
         ):
             steps = self.jobs[name]["steps"]
             names = [step.get("name") for step in steps]
-            tool_step = _steps(self.jobs[name])["Install task 02 Python tools"]
-            self.assertLess(names.index("Install the pinned evaluation lock and Copilot CLI"),
-                            names.index("Install task 02 Python tools"))
-            self.assertLess(names.index("Install task 02 Python tools"), names.index(phase))
+            tool_step = _steps(self.jobs[name])["Install locked evaluation environment"]
+            self.assertLess(names.index("Install locked evaluation environment"), names.index(phase))
             self.assertNotIn("GITHUB_TOKEN", tool_step.get("env", {}))
-            run = tool_step["run"]
-            self.assertIn('[[ "$TASK" == task-02 || "$TASK" == task-02-* ]]', run)
-            self.assertIn("--require-hashes --only-binary=:all:", run)
-            self.assertIn("eval/pipeline/custom-eval/requirements-task02.lock.txt", run)
-            self.assertIn("python -m pip check", run)
-            if body is not None:
-                self.assertEqual(body, run)
-            body = run
+            self.assertEqual(tool_step["uses"], "./.github/actions/setup-eval")
+            self.assertEqual(tool_step["with"]["profile"],
+                             "${{ (inputs.task == 'task-02' || startsWith(inputs.task, 'task-02-')) && 'task02' || 'eval' }}")
         for name in ("approve", "score"):
-            self.assertNotIn("requirements-task02.lock.txt", json.dumps(self.jobs[name]))
+            step = _steps(self.jobs[name])["Install locked evaluation environment"]
+            self.assertEqual(step["uses"], "./.github/actions/setup-eval")
+            self.assertNotIn("with", step)
 
-        lock = (ROOT / "eval/pipeline/custom-eval/requirements-task02.lock.txt").read_text(
-            encoding="utf-8")
-        self.assertIn("-r ../../deepeval/requirements.lock.txt", lock)
+        lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+        packages = {package["name"]: package for package in lock["package"]}
+        project = packages["agile-agents-development"]
+        self.assertEqual({entry["name"] for entry in project["dev-dependencies"]["task02"]},
+                         {"fastapi", "mypy", "ruff"})
         for name in ("fastapi", "librt", "mypy", "mypy-extensions", "pathspec",
                      "ruff", "starlette"):
-            self.assertRegex(lock, rf"(?m)^{name}==\S+ --hash=sha256:[0-9a-f]{{64}}")
-        self.assertNotRegex(lock, r"(?m)^[^#\s-].* --(?!hash=)")
+            self.assertTrue(packages[name]["wheels"])
+            for wheel in packages[name]["wheels"]:
+                self.assertRegex(wheel["hash"], r"^sha256:[0-9a-f]{64}$")
 
     def test_python_tool_versions_satisfy_the_task_baseline(self):
-        versions = {}
-        for path in (ROOT / "eval/deepeval/requirements.lock.txt",
-                     ROOT / "eval/pipeline/custom-eval/requirements-task02.lock.txt"):
-            for name, version in re.findall(
-                    r"(?m)^([a-zA-Z0-9_.-]+)==([^\s;]+)", path.read_text("utf-8")):
-                versions[canonicalize_name(name)] = version
+        lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+        versions = {canonicalize_name(package["name"]): package["version"]
+                    for package in lock["package"]}
         baseline = ROOT / "eval/pipeline/custom-eval/tasks/task-02-python-di-refactor/baseline"
         for path in (baseline / "requirements.txt", baseline / "requirements-dev.txt"):
             for line in path.read_text("utf-8").splitlines():

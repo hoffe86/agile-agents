@@ -1,4 +1,5 @@
 import { commands, unavailableReason } from "./commands.mjs";
+import { createChoiceControl } from "./choice-control.mjs";
 
 const $ = id => document.getElementById(id);
 // Keep the host's canvas URL stable; fragments are excluded from HTTP requests and referrers.
@@ -9,14 +10,25 @@ if (location.hash) {
 let state;
 let busy = false;
 let yamlChanged = false;
+let yamlEditor;
+let yamlEditorLoading;
 let reviewedHash = null;
+const pendingChoices = new Map();
+const commandContext = () => ({ state, busy, yamlChanged, reviewedHash, pendingCustom: pendingChoices.keys().next().value });
 let activeTab = "overview";
 // Central solution facts shown together; each field is edited only here, not in its section tab.
 const OVERVIEW_GROUPS = [
     { title: "Project", keys: ["identity.project_name", "identity.codename", "identity.lifecycle_stage", "identity.owner", "identity.tech_lead"] },
-    { title: "Context", keys: ["engagement_context.engagement_type", "identity.customer", "identity.business_unit"] },
+    { title: "Context", keys: ["solution_context.solution_type", "identity.customer", "identity.business_unit"] },
     { title: "Repository", keys: ["identity.repo_url", "identity.default_branch"] },
 ];
+const STATUS_DESCRIPTIONS = {
+    "Existing profile": "This value comes from the existing profile and has not changed in the draft.",
+    "Template default": "This value comes from the starting template, not an existing profile.",
+    "Edited": "This value differs from the original profile or starting template.",
+    "Unknown": "This value is empty or has not been provided.",
+    "Not in profile": "This field is not present in the current draft.",
+};
 let currentView = "form";
 let pinned = [];
 let preferencesBusy = false;
@@ -24,6 +36,10 @@ let commandOpener;
 let languageOpener;
 let modelOpener;
 let modelRequest = 0;
+let itemsField;
+let itemsOpener;
+let itemsVersion;
+let itemEntries = [];
 let commandField;
 let commandEditorOpener;
 
@@ -55,8 +71,9 @@ function saveState() {
     document.querySelectorAll("button, input, textarea, select").forEach(node => {
         node.disabled = !state || busy || node.dataset.missing === "true";
     });
+    yamlEditor?.updateOptions({ readOnly: !state || busy });
     document.querySelectorAll("[data-action]").forEach(node => {
-        const reason = unavailableReason(node.dataset.action, { state, busy, yamlChanged, reviewedHash });
+        const reason = unavailableReason(node.dataset.action, commandContext());
         node.disabled = !!reason;
         node.title = reason || node.dataset.label || node.textContent;
         if (node.dataset.view) node.setAttribute("aria-pressed", String(node.dataset.view === currentView));
@@ -74,20 +91,20 @@ function saveState() {
     $("custom-model").hidden = !customModel;
     $("model-id").disabled = !customModel || !state || busy;
     $("model-id").required = customModel;
-    $("save-hint").textContent = unavailableReason("save", { state, busy, yamlChanged, reviewedHash }) ||
+    $("save-hint").textContent = unavailableReason("save", commandContext()) ||
         "Save opens the checks and the exact diff for approval.";
     $("close-save").disabled = false;
     $("close-cleanup").disabled = false;
     if ($("cleanup-list").childElementCount) syncCleanup();
     $("cancel-save").disabled = busy;
-    $("reviewed").disabled = !state || busy || !!state.errors.length;
-    $("confirm-hint").textContent = unavailableReason("confirm-save", { state, busy, yamlChanged, reviewedHash }) ||
+    $("reviewed").disabled = !state || busy || !!state.errors.length || pendingChoices.size > 0;
+    $("confirm-hint").textContent = unavailableReason("confirm-save", commandContext()) ||
         "Save writes the profile and regenerates AGENTS.md using the bundled generator.";
 }
 
 async function act(operation, data = {}) {
     if (busy) return;
-    if (yamlChanged && ["edit", "add-language", "add-model", "set-command", "add-field", "remove-fields"].includes(operation)) {
+    if (yamlChanged && ["edit", "add-language", "add-model", "add-items", "edit-items", "set-command", "add-field", "remove-fields"].includes(operation)) {
         error("Apply your YAML edits to the draft before changing structured fields.");
         return false;
     }
@@ -122,7 +139,43 @@ function switchView(view) {
     currentView = view;
     for (const name of ["form", "yaml", "changes"]) $(`${name}-view`).hidden = name !== view;
     $("view-title").textContent = commands.find(command => command.id === view).label;
+    if (view === "yaml") void openYamlEditor();
     saveState();
+}
+
+async function openYamlEditor() {
+    if (yamlEditor) { yamlEditor.layout(); return; }
+    if (yamlEditorLoading) return;
+    yamlEditorLoading = true;
+    try {
+        const { editor } = await import("./monaco.js");
+        const theme = matchMedia("(prefers-color-scheme: dark)");
+        $("yaml-editor").hidden = false;
+        yamlEditor = editor.create($("yaml-editor"), {
+            value: $("yaml").value, language: "yaml", ariaLabel: "Draft YAML",
+            theme: theme.matches ? "vs-dark" : "vs", automaticLayout: true,
+            minimap: { enabled: false }, readOnly: !state || busy,
+            scrollBeyondLastLine: false, tabSize: 2, tabFocusMode: true,
+        });
+        theme.addEventListener("change", () => editor.setTheme(theme.matches ? "vs-dark" : "vs"));
+        yamlEditor.onDidChangeModelContent(() => {
+            const text = yamlEditor.getValue();
+            if (text === $("yaml").value) return;
+            $("yaml").value = text;
+            $("yaml").dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        $("yaml").hidden = true;
+        if ($("error").textContent.startsWith("Monaco editor could not load;")) $("error").hidden = true;
+        if (currentView === "yaml") yamlEditor.layout();
+    } catch (e) {
+        yamlEditor?.dispose();
+        yamlEditor = undefined;
+        $("yaml-editor").hidden = true;
+        $("yaml").hidden = false;
+        error(`Monaco editor could not load; the plain YAML editor remains available. ${e.message}`);
+    } finally {
+        yamlEditorLoading = false;
+    }
 }
 
 function actionButton(command) {
@@ -195,7 +248,7 @@ function renderCleanup() {
     $("cleanup-list").replaceChildren(...cleanupFields.map((field, index) => {
         const input = element("input");
         input.type = "checkbox";
-        input.checked = true;
+        input.checked = false;
         input.dataset.cleanupIndex = String(index);
         const label = element("label");
         label.append(input, element("code", field.key), element("span", cleanupPreview(field.value), "cleanup-value"));
@@ -383,7 +436,7 @@ function closeCommandEditor() {
 
 async function runCommand(id) {
     if (!commands.some(command => command.id === id) ||
-        unavailableReason(id, { state, busy, yamlChanged, reviewedHash })) return;
+        unavailableReason(id, commandContext())) return;
     if ($("command-dialog").open) closeCommands();
     closeMenu("views", true);
     closeMenu("options", true);
@@ -405,18 +458,23 @@ async function runCommand(id) {
         } catch (e) { error(e.message); }
         finally { busy = false; saveState(); }
     } else if (id === "discard") {
-        if (confirm("Discard the session draft and any unapplied YAML edits, then load the current file?")) {
+        if (confirm("Discard the session draft and any unapplied YAML or custom field edits, then load the current file?")) {
             reviewedHash = null;
-            await act("reload");
+            if (await act("reload")) {
+                pendingChoices.clear();
+                renderFields();
+                saveState();
+            }
         }
     } else if (id === "reload-view") {
-        if (yamlChanged && !confirm("Discard unapplied YAML edits and reload the shared session draft?")) return;
+        if ((yamlChanged || pendingChoices.size) && !confirm("Discard unapplied YAML and custom field edits and reload the shared session draft?")) return;
         busy = true;
         saveState();
         try {
             state = await request("state");
             yamlChanged = false;
             reviewedHash = null;
+            pendingChoices.clear();
             render();
             $("error").hidden = true;
         } catch (e) { error(e.message); }
@@ -427,18 +485,19 @@ async function runCommand(id) {
 function fieldTags(field, id) {
     const items = field.items;
     const models = field.key === "ai_copilot.approved_models";
+    const languages = field.key === "tech_stack.primary_languages";
     const list = element("ul", undefined, "tags");
     list.setAttribute("aria-labelledby", `${id}-label`);
-    if (!items.length) list.append(element("li", models ? "No approved models yet." : "No languages yet.", "muted"));
+    if (!items.length) list.append(element("li", models ? "No approved models yet." : languages ? "No languages yet." : "No items yet.", "muted"));
     items.forEach((item, index) => {
         const entry = item && typeof item === "object" ? item : { name: item };
-        const name = models ? (typeof item === "string" ? item : JSON.stringify(item))
+        const name = models || !languages ? (typeof item === "string" ? item : JSON.stringify(item))
             : typeof entry.name === "string" && entry.name.trim() ? entry.name : "(unnamed)";
         const li = document.createElement("li");
-        const tag = element("span", name + (!models && entry.version ? ` ${entry.version}` : ""), "tag");
+        const tag = element("span", name + (languages && entry.version ? ` ${entry.version}` : ""), "tag");
         tag.tabIndex = 0;
-        if (models) {
-            tag.title = `Model ID: ${name}`;
+        if (!languages) {
+            tag.title = models ? `Model ID: ${name}` : name;
             li.append(tag);
             list.append(li);
             return;
@@ -458,20 +517,22 @@ function fieldTags(field, id) {
         li.append(tag, tip);
         list.append(li);
     });
-    if (field.kind !== "missing") list.append(addTagButton(models));
+    if (field.kind !== "missing") list.append(addTagButton(field));
     return list;
 }
 
-function addTagButton(models) {
-    const add = element("button", "+", models ? "tag-add add-model" : "tag-add add-language");
+function addTagButton(field) {
+    const models = field.key === "ai_copilot.approved_models";
+    const languages = field.key === "tech_stack.primary_languages";
+    const add = element("button", "+", models ? "tag-add add-model" : languages ? "tag-add add-language" : "tag-add add-items");
     add.type = "button";
-    add.title = models ? "Add model" : "Add language";
+    add.title = models ? "Add model" : languages ? "Add language" : "Edit items";
     add.setAttribute("aria-label", add.title);
     add.setAttribute("aria-haspopup", "dialog");
     if (models) {
         add.dataset.addModel = "";
         add.addEventListener("click", () => openModel(add));
-    } else {
+    } else if (languages) {
         add.dataset.addLanguage = "";
         add.addEventListener("click", () => {
             if (yamlChanged) {
@@ -485,10 +546,72 @@ function addTagButton(models) {
             $("language-dialog").showModal();
             $("language-choice").focus();
         });
+    } else {
+        add.dataset.addItems = field.key;
+        add.addEventListener("click", () => openItems(field, add));
     }
     const li = document.createElement("li");
     li.append(add);
     return li;
+}
+
+function renderItems() {
+    const list = $("items-list");
+    list.replaceChildren();
+    itemEntries.forEach((entry, index) => {
+        const li = document.createElement("li");
+        const remove = element("button", `${entry.value} ×`, "tag item-tag");
+        remove.type = "button";
+        remove.setAttribute("aria-label", `Remove ${entry.value}`);
+        remove.addEventListener("click", () => {
+            itemEntries.splice(index, 1);
+            renderItems();
+            (list.querySelectorAll("button")[Math.min(index, itemEntries.length - 1)] || $("item-input")).focus();
+        });
+        li.append(remove);
+        list.append(li);
+    });
+}
+
+function addItem() {
+    const input = $("item-input");
+    const value = input.value.trim();
+    if (!value || /[\x00-\x1f\x7f]/.test(input.value)) {
+        $("items-error").textContent = "Enter a nonempty, single-line item.";
+    } else if (itemEntries.some(entry => entry.value === value)) {
+        $("items-error").textContent = "This item is already in the list.";
+    } else {
+        itemEntries.push({ value });
+        input.value = "";
+        $("items-error").hidden = true;
+        renderItems();
+        input.focus();
+        return;
+    }
+    $("items-error").hidden = false;
+    input.focus();
+}
+
+function openItems(field, opener) {
+    if (yamlChanged) { error("Apply your YAML edits to the draft before editing items."); return; }
+    itemsField = field;
+    itemsOpener = opener;
+    itemsVersion = state.version;
+    itemEntries = field.items.map((value, index) => ({ value, index }));
+    $("items-path").textContent = field.key;
+    $("item-input").value = "";
+    $("items-error").hidden = true;
+    renderItems();
+    saveState();
+    $("items-dialog").showModal();
+    $("item-input").focus();
+}
+
+function closeItems() {
+    $("items-dialog").close();
+    const opener = itemsOpener?.isConnected ? itemsOpener
+        : document.querySelector(`[data-add-items="${CSS.escape(itemsField?.key ?? "")}"]`);
+    if (opener && !opener.disabled) opener.focus();
 }
 
 function fieldControl(field) {
@@ -501,8 +624,9 @@ function fieldControl(field) {
     label.id = `${id}-label`;
     const head = element("div", undefined, "field-head");
     head.append(label);
-    wrapper.append(head, element("span", field.key, "path"), element("span", field.origin, "badge"));
+    wrapper.append(head, element("span", field.key, "path"));
     let control;
+    let customChoice;
     const readOnlyCommand = field.command && field.kind !== "missing";
     if (readOnlyCommand) {
         control = document.createElement("output");
@@ -513,6 +637,27 @@ function fieldControl(field) {
             : "Not set";
         control.classList.toggle("empty", !(argv.length && argv[0]));
         control.title = control.textContent;
+    } else if (field.allowCustom && field.kind === "string") {
+        customChoice = createChoiceControl({
+            document, id, label: field.key.split(".").at(-1).replaceAll("_", " "),
+            value: field.value, choices: field.choices,
+            pending: pendingChoices.get(field.key),
+            onPending: (value, invalid) => {
+                pendingChoices.set(field.key, { value, invalid });
+                reviewedHash = null;
+                $("reviewed").checked = false;
+                saveState();
+            },
+            onChange: async value => {
+                const updated = await act("edit", { keys: field.keys, value });
+                if (updated) pendingChoices.delete(field.key);
+                if (pendingChoices.has(field.key) || updated) {
+                    renderFields();
+                    saveState();
+                }
+            },
+        });
+        control = customChoice.select;
     } else if (field.choices || field.kind === "boolean") {
         control = document.createElement("select");
         const choices = field.choices ? ["", ...field.choices] : ["true", "false"];
@@ -543,7 +688,7 @@ function fieldControl(field) {
         control.dataset.missing = String(field.kind === "missing");
         control.setAttribute("aria-describedby", problems.length ? `${id}-hint ${id}-error` : `${id}-hint`);
         if (problems.length) control.setAttribute("aria-invalid", "true");
-        control.addEventListener("change", async () => {
+        if (!customChoice) control.addEventListener("change", async () => {
             try {
                 const value = field.kind === "boolean" ? control.value === "true"
                     : field.kind === "number" ? (control.value.trim() ? Number(control.value) : null)
@@ -555,7 +700,9 @@ function fieldControl(field) {
     const hint = element("p", field.hint + (readOnlyCommand ? "\nRead-only here: use the command editor, or the YAML editor for advanced changes."
         : control.tagName === "UL" ? (field.key === "ai_copilot.approved_models"
             ? "\nModel IDs are a policy record, not runtime selection or enforcement. Edit or remove entries in the YAML editor."
-            : "\nHover or focus a tag for its details; edit or remove entries in the YAML editor.")
+            : field.key === "tech_stack.primary_languages"
+                ? "\nHover or focus a tag for its details; edit or remove entries in the YAML editor."
+                : "\nUse the items dialog to add or remove entries.")
         : field.kind === "yaml" ? "\nYAML fragment: keep comments you want to retain."
         : field.kind === "nullable" ? "\nUse null or a JSON scalar (quote text)." : ""), "help-tip");
     hint.id = `${id}-hint`;
@@ -589,8 +736,23 @@ function fieldControl(field) {
         errorButton.addEventListener("blur", () => head.classList.remove("tip-dismissed"));
         head.append(errorButton, errorTip);
     }
-    head.append(help, hint);
+    const status = element("span", field.origin, "badge status-badge");
+    const statusTip = element("span", STATUS_DESCRIPTIONS[field.origin], "help-tip status-tip");
+    status.tabIndex = 0;
+    statusTip.id = `${id}-status`;
+    statusTip.setAttribute("role", "tooltip");
+    status.setAttribute("aria-describedby", statusTip.id);
+    status.addEventListener("keydown", event => {
+        if (event.key === "Escape") { head.classList.add("tip-dismissed"); event.stopPropagation(); }
+    });
+    status.addEventListener("blur", () => head.classList.remove("tip-dismissed"));
+    head.append(help, hint, status, statusTip);
     wrapper.append(control);
+    if (customChoice) {
+        customChoice.input.setAttribute("aria-describedby", problems.length ? `${id}-hint ${id}-error` : `${id}-hint`);
+        if (problems.length) customChoice.input.setAttribute("aria-invalid", "true");
+        wrapper.append(customChoice.custom);
+    }
     if (field.kind === "missing" && "templateDefault" in field) {
         const add = element("button", "Add with template default", "add-field");
         add.type = "button";
@@ -612,11 +774,20 @@ function fieldControl(field) {
     return wrapper;
 }
 
+function renderCleanupNotice(fields) {
+    const obsolete = fields.filter(f => f.outOfTemplate);
+    $("cleanup-notice").hidden = obsolete.length === 0;
+    $("cleanup-notice-message").textContent = obsolete.length
+        ? `${obsolete.length} profile field${obsolete.length === 1 ? " is" : "s are"} outside the current template. Review the values and preserve anything you still need before selecting fields to remove.`
+        : "";
+    return obsolete;
+}
+
 function renderFields() {
     const query = $("search").value.trim().toLowerCase();
     const hiddenBy = dependentsOfDisabled();
     const matches = state.fields.filter(f => !hiddenBy.has(f.key) && `${f.key} ${f.hint}`.toLowerCase().includes(query));
-    const outOfTemplate = matches.filter(f => f.outOfTemplate);
+    const outOfTemplate = renderCleanupNotice(state.fields);
     const fields = matches.filter(f => !f.outOfTemplate);
     const overviewKeys = OVERVIEW_GROUPS.flatMap(group => group.keys);
     const overview = fields.filter(f => overviewKeys.includes(f.key));
@@ -804,6 +975,7 @@ function render() {
         element("span", `${state.errors.length} errors`, "badge"),
     );
     $("yaml").value = state.text;
+    if (yamlEditor && yamlEditor.getValue() !== state.text) yamlEditor.setValue(state.text);
     $("diff").textContent = state.diff;
     $("save-diff").textContent = state.diff || "(No YAML changes; Save retries AGENTS.md regeneration.)";
     $("reviewed").checked = reviewedHash === state.hash;
@@ -877,7 +1049,7 @@ $("model-form").addEventListener("submit", async e => {
 });
 $("save-form").addEventListener("submit", async e => {
     e.preventDefault();
-    if (unavailableReason("confirm-save", { state, busy, yamlChanged, reviewedHash })) return;
+    if (unavailableReason("confirm-save", commandContext())) return;
     if (await act("save", { reviewedHash })) closeSave();
 });
 $("close-save").addEventListener("click", closeSave);
@@ -899,6 +1071,34 @@ $("language-form").addEventListener("submit", async e => {
         $("language-error").focus();
     }
 });
+$("add-item").addEventListener("click", addItem);
+$("item-input").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); addItem(); }
+});
+$("items-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (busy) return;
+    $("items-error").hidden = true;
+    if ($("item-input").value.trim()) {
+        $("items-error").textContent = "Add the typed item with + before applying.";
+        $("items-error").hidden = false;
+        $("item-input").focus();
+        return;
+    }
+    const kept = new Set(itemEntries.map(entry => entry.index));
+    const removedIndices = itemsField.items.map((_, index) => index).filter(index => !kept.has(index));
+    const items = itemEntries.filter(entry => entry.index === undefined).map(entry => entry.value);
+    if (!removedIndices.length && !items.length) { closeItems(); return; }
+    if (await act("edit-items", { keys: itemsField.keys, removedIndices, items, version: itemsVersion })) closeItems();
+    else {
+        $("items-error").textContent = $("error").textContent;
+        $("items-error").hidden = false;
+        $("items-error").focus();
+    }
+});
+$("close-items").addEventListener("click", closeItems);
+$("cancel-items").addEventListener("click", closeItems);
+$("items-dialog").addEventListener("cancel", e => { e.preventDefault(); if (!busy) closeItems(); });
 $("command-executable").addEventListener("input", renderCommandPreview);
 $("add-command-arg").addEventListener("click", () => {
     const row = argumentRow();
@@ -935,6 +1135,7 @@ $("cleanup-form").addEventListener("submit", async e => {
 });
 $("cancel-cleanup").addEventListener("click", closeCleanup);
 $("close-cleanup").addEventListener("click", closeCleanup);
+$("review-unused-fields").addEventListener("click", openCleanup);
 $("cleanup-list").addEventListener("change", syncCleanup);
 $("cleanup-all").addEventListener("change", e => {
     $("cleanup-list").querySelectorAll("input[type=checkbox]").forEach(box => { box.checked = e.target.checked; });
@@ -1011,7 +1212,7 @@ document.addEventListener("click", async e => {
 new ResizeObserver(([entry]) => {
     document.documentElement.style.scrollPaddingTop = `${entry.target.offsetHeight + 16}px`;
 }).observe(document.querySelector(".toolbar-shell"));
-window.addEventListener("beforeunload", e => { if (yamlChanged) { e.preventDefault(); e.returnValue = ""; } });
+window.addEventListener("beforeunload", e => { if (yamlChanged || pendingChoices.size) { e.preventDefault(); e.returnValue = ""; } });
 saveState();
 try { state = await request("state"); render(); }
 catch (e) { error(e.message); $("summary").textContent = "Could not load profile."; }

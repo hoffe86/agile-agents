@@ -55,7 +55,7 @@ tech_stack:
     - { name: "shell" }
     - { name: "javascript" }
   frameworks: ["docusaurus"]    # E.g. ["aspnetcore", "ef-core", "fastapi"]
-  package_managers: ["pip", "npm"] # E.g. ["nuget", "pip", "uv", "npm"]
+  package_managers: ["pip", "uv", "npm"] # E.g. ["nuget", "pip", "uv", "npm"]
   test_discipline: "test-after" # REQUIRED. tdd | bdd | test-after | none
   test_frameworks: ["unittest", "pytest", "node:test"] # E.g. ["xunit", "fluentassertions"], ["pytest", "pytest-cov"]
   coverage_threshold: null      # Integer percent (e.g. 80) or null if not enforced.
@@ -147,18 +147,10 @@ team_communication:
     min_reviewers: 1
     code_owners_required: false # true → CODEOWNERS approvals are blocking.
 
-# ─── engagement_context ───────────────────────────────────────────────────────
-# Generic engagement metadata. Use only what applies; vendor-specific frameworks
-# (e.g. delivery methodologies, internal phase names) belong in vendor-internal
-# notes, not here.
-engagement_context:
-  engagement_type: "open-source" # internal | external-project | open-source | partner
-  delivery_phase: "build"       # discovery | design | build | run | sunset
-  contract_type: ""             # fixed-price | time-and-materials | retainer | none
-  ip_ownership: "open-source"   # client | vendor | shared | open-source
-  third_parties: []             # Other vendors / partners involved (free-text bullets).
-  contractual_constraints: []   # Constraints the agents must respect (NDAs, residency,
-                                # exclusivity, sub-processor lists) as free-text bullets.
+# ─── solution_context ─────────────────────────────────────────────────────────
+# Solution context.
+solution_context:
+  solution_type: "open-source" # internal | customer | open-source | partner
 
 # ─── ai_copilot ───────────────────────────────────────────────────────────────
 ai_copilot:
@@ -201,11 +193,9 @@ quality_gates:
   test_bar:
     enabled: true
     fail_fast: true             # Stop at the first non-zero check; set false to aggregate.
-    coverage_threshold_percent: 0      # 0 → coverage gate disabled. Otherwise hard floor (e.g. 80).
-    mutation_score_threshold_percent: 0  # 0 → mutation gate disabled (Stryker / mutmut etc.).
     # Empty enabled commands fail configuration; disabled checks remain visible skips.
-    # Run at repo root with eval/deepeval/requirements.lock.txt hash-installed in the active
-    # Python environment and pwsh available. The helper propagates every failure.
+    # Run at repo root with the uv-locked Python environment and pwsh available.
+    # The helper propagates every failure.
     lint:
       command: "python scripts/run-repo-checks.py lint"
       enabled: true
@@ -220,10 +210,10 @@ quality_gates:
       enabled: false            # Off by default — slow, often needs containers / secrets.
     coverage:
       command: ""
-      enabled: false            # On only when coverage_threshold_percent > 0.
+      enabled: false            # Set true and provide a command to run this check.
     mutation:
       command: ""
-      enabled: false            # On only when mutation_score_threshold_percent > 0.
+      enabled: false            # Set true and provide a command to run this check.
 
 # ─── data_science ─────────────────────────────────────────────────────────────
 # Drives the `data-scientist` agent and the `data-science-practices` skill.
@@ -251,17 +241,8 @@ data_science:
 # `testing-practices` owns the E2E contract; commands/frameworks belong to the solution.
 testing:
   smoke:
-    # Start the docs package from its own directory and probe its base path.
-    command:
-      - npm
-      - run
-      - start
-      - --prefix
-      - docs/site
-      - --
-      - --port
-      - "3030"
-    url: "http://127.0.0.1:3030/agile-agents/"
+    command: []
+    url: ""
     timeout_s: 60               # Give up (and fail the gate) after this many seconds.
   e2e:
     framework: "none"           # Browser-level documentation checks are disabled.
@@ -273,22 +254,16 @@ testing:
 # ─── cost_envelope ────────────────────────────────────────────────────────────
 # Per-AI-run budget for the agent suite — DISTINCT from `operational.cost_band_eur_monthly`,
 # which is steady-state app cost. Drives the `cost-budget` skill (plugins/agile-agents-core/skills/cost-budget/):
-# refuses to start external-project runs without an envelope, checkpoints at every phase
+# refuses to start customer runs without an envelope, checkpoints at every phase
 # transition, hard-halts on breach. Model-tier preferences do not select runtime models.
 cost_envelope:
   enabled: true
-  tier: "medium"                # small | medium | large (default medium). Drives default caps.
-  max_usd_per_run: 25.00        # Inert unless usd_per_aiu is set: the runtime meters AIU,
-                                # not currency, so USD is derived or reported as unmetered.
-                                # Tier defaults: small ≈ 5, medium ≈ 25, large ≈ 100.
-  max_aiu_per_run: 30000        # AI units - the runtime's own metered cost unit, and the only
-                                # figure it actually reports. Gate here, not on USD.
+  tier: "medium"                # small | medium | large. Informational: records the budget owner's
+                                # sizing call. Caps are NOT derived from it -- set them explicitly below.
+  max_aiu_per_run: 30000        # AIU is the runtime's metered cost figure; token telemetry is
+                                # also reported but informational. Gate here, not on USD.
   max_aiu_per_phase: 8000       # Cap on any single phase, checked at every stage transition.
   max_aiu_per_phase_overrides: {}   # Optional per-agent override, e.g. { architect: 4000 }
-  usd_per_aiu:                  # Optional org rate card. Without it every USD figure is
-                                # reported as unmetered rather than as 0.00 - an agent cannot
-                                # observe its own spend, so nothing is guessed.
-  max_tokens_per_run: 2000000   # Aggregate token cap (input + output across all agents).
   max_minutes_per_run: 60       # Informational planning value; not an enforced wall-clock deadline.
   stop_on_breach: true          # true → emit cost-stop-report and halt; false → warn-only (rare).
   model_tiers:                 # Optional advisory preferences; no runtime code consumes this map.
