@@ -103,8 +103,10 @@ jobs:
         with:
           profile: ${{ (inputs.task == 'task-02' || startsWith(inputs.task, 'task-02-')) && 'task02' || 'eval' }}
 
-      - name: Install Copilot CLI
-        run: npm install --global "@github/copilot@${COPILOT_CLI_VERSION}"
+      - name: Install locked Copilot CLI
+        run: |
+          npm ci --prefix eval/pipeline/custom-eval/copilot-cli
+          echo "$GITHUB_WORKSPACE/eval/pipeline/custom-eval/copilot-cli/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Phase 1 - run dev-lead up to the plan gate
         id: phase1
@@ -286,8 +288,10 @@ jobs:
         with:
           profile: ${{ (inputs.task == 'task-02' || startsWith(inputs.task, 'task-02-')) && 'task02' || 'eval' }}
 
-      - name: Install Copilot CLI
-        run: npm install --global "@github/copilot@${COPILOT_CLI_VERSION}"
+      - name: Install locked Copilot CLI
+        run: |
+          npm ci --prefix eval/pipeline/custom-eval/copilot-cli
+          echo "$GITHUB_WORKSPACE/eval/pipeline/custom-eval/copilot-cli/node_modules/.bin" >> "$GITHUB_PATH"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

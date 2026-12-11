@@ -115,7 +115,9 @@ python eval/pipeline/run_custom_eval.py task-05 --out $env:TEMP\ce\task-05 --pha
 python eval/pipeline/score_custom_eval.py $env:TEMP\ce\task-05 --judge azure-openai --output summary.json
 ```
 
-Needs Node.js and the Copilot CLI on `PATH` (CLI pinned `1.0.105` in CI), a nonempty
+Needs Node.js and the Copilot CLI on `PATH` (CI installs the locked `@github/copilot`
+package, version `1.0.105`, from
+[`copilot-cli/package-lock.json`](copilot-cli/package-lock.json)), a nonempty
 `COPILOT_GITHUB_TOKEN` or `GITHUB_TOKEN`, and the hash-locked environment from
 [`../../deepeval/README.md`](../../deepeval/README.md). Local runs can keep using
 `COPILOT_GITHUB_TOKEN`; Actions supplies `GITHUB_TOKEN` to the two agent phase steps.

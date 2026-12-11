@@ -3505,11 +3505,6 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertTrue(gate["lint"]["enabled"])
         self.assertTrue(gate["unit_test"]["enabled"])
         self.assertFalse(gate["typecheck"]["enabled"])
-        self.assertEqual(profile["testing"]["smoke"]["command"], [
-            "npm", "run", "start", "--prefix", "docs/site", "--", "--port", "3030",
-        ])
-        self.assertEqual(profile["testing"]["smoke"]["url"],
-                         "http://127.0.0.1:3030/agile-agents/")
         commands = self.runner.commands_for("unit")
         # Dependency-present checks now precede, but do not replace, the existing
         # unittest/pytest split. An absent DeepEval must fail before tests can skip.
@@ -3536,7 +3531,13 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             "node", "--test",
             "plugins/agile-agents-core/extensions/solution-profile/tests/profile.test.mjs",
             "plugins/agile-agents-core/extensions/solution-profile/tests/packaging.test.mjs",
+            "plugins/agile-agents-core/extensions/solution-profile/tests/choice-control.test.mjs",
         ])
+        package = json.loads((ROOT / "scripts/solution-profile-canvas/package.json").read_text(encoding="utf-8"))
+        self.assertIn(
+            "../../plugins/agile-agents-core/extensions/solution-profile/tests/choice-control.test.mjs",
+            package["scripts"]["test"].split(),
+        )
 
 
 if __name__ == "__main__":

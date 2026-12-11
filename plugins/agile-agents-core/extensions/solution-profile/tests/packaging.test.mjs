@@ -37,6 +37,27 @@ tech_stack: { primary_languages: [python], test_discipline: test-after }
 infrastructure: { deploy_verify: "off" }
 `;
 
+test("the Commands toolbar button is icon-only and retains its accessible label", async () => {
+    const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
+    const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
+    const button = html.match(/<button id="commands"[^>]*>[\s\S]*?<\/button>/)?.[0];
+    assert.ok(button);
+    assert.match(button, /aria-label="Commands"/);
+    assert.match(button, /title="Commands"/);
+    assert.match(button, /<svg\b[^>]*aria-hidden="true"/);
+    assert.equal(button.replace(/<svg\b[\s\S]*?<\/svg>/, "").replace(/<[^>]+>/g, "").trim(), "");
+    assert.match(css, /#commands\s*\{[^}]*width:\s*44px\s*;/);
+});
+
+test("the field search reserves space for its non-interactive icon", async () => {
+    const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
+    const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
+    assert.match(html, /<label class="search" for="search">[\s\S]*?<svg\b[^>]*aria-hidden="true"[\s\S]*?<input id="search"/);
+    assert.match(css, /\.search\s*\{[^}]*position:\s*relative\s*;/);
+    assert.match(css, /\.search svg\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;/);
+    assert.match(css, /\.search input\[type="search"\]\s*\{[^}]*padding-inline-start:\s*38px;/);
+});
+
 async function fixture(t, { restore = false, prepare } = {}) {
     const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "installed-profile-canvas-"));
     const installed = path.join(temporary, "plugin");
@@ -108,13 +129,21 @@ test("the installed canvas serves Monaco and its assets locally under the restri
         const response = await fetch(`${origin}/${file}`);
         assert.equal(response.status, 200, file);
         assert.match(response.headers.get("content-type"), new RegExp(`^${type}`));
-        assert.ok((await response.arrayBuffer()).byteLength > 0, file);
+        const content = Buffer.from(await response.arrayBuffer());
+        assert.ok(content.byteLength > 0, file);
+        if (file === "monaco.js") {
+            const versions = [...content.toString().matchAll(/@license DOMPurify (\d+)\.(\d+)\.(\d+)/g)];
+            assert.equal(versions.length, 1, "the shipped bundle must contain one DOMPurify version");
+            const [, major, minor] = versions[0].map(Number);
+            assert.ok(major > 3 || (major === 3 && minor >= 5), "DOMPurify must be at least 3.5.0");
+        }
     }
     assert.equal((await fetch(`${origin}/monaco.LICENSE`)).status, 401);
 });
 
 test("the installed client edits items and keeps YAML changes in the session draft", async t => {
-    const legacy = `${valid.replace("primary_languages:", "frameworks: [one, two], primary_languages:")
+    const legacy = `${valid.replace('location: "docs/"', 'location: "docs/", platform: in-repo')
+        .replace("primary_languages:", "frameworks: [one, two], primary_languages:")
         .replace("project_name: consumer", 'project_name: consumer, codename: ""')}engagement_context:\n  preserve: "needed value"\n  remove: "not needed"\n`;
     const { consumer, open } = await fixture(t, {
         prepare: async ({ consumer }) => {
@@ -194,6 +223,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
             },
             querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
             setAttribute(name, value) { attributes.set(name, String(value)); },
+            removeAttribute(name) { attributes.delete(name); },
             getAttribute(name) {
                 if (attributes.has(name)) return attributes.get(name);
                 if (name.startsWith("data-")) {
@@ -231,10 +261,11 @@ test("the installed client edits items and keeps YAML changes in the session dra
     let onEditorChange;
     let editorOptions;
     let failEditorLoad = true;
+    let confirmReload = false;
     const context = {
         commands, unavailableReason, createChoiceControl, document, location: address,
         sessionStorage: { getItem() { return null; }, setItem() {} },
-        window: { addEventListener() {} },
+        window: { addEventListener(name, handler) { handlers.set(`window:${name}`, handler); } },
         fetch: (url, options) => fetch(new URL(url, address), options),
         AbortSignal,
         CSS: { escape: value => value },
@@ -242,7 +273,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
         getComputedStyle: () => ({ columnGap: "0px" }),
         requestAnimationFrame: () => 0,
         cancelAnimationFrame() {},
-        confirm: () => false,
+        confirm: () => confirmReload,
         Event: class { constructor(type) { this.type = type; } },
         matchMedia: () => ({ matches: false, addEventListener() {} }),
         loadMonaco: async () => {
@@ -269,6 +300,9 @@ test("the installed client edits items and keeps YAML changes in the session dra
         .replace('import("./monaco.js")', "loadMonaco()");
     await runInNewContext(`(async () => { ${client}\nglobalThis.runCommand = runCommand; })()`, context);
 
+    const assertStartupWarning = () => assert.ok(nodes.issues.children.some(item =>
+        item.textContent.includes("testing.smoke — Startup is not verified.")));
+    assertStartupWarning();
     assert.equal(nodes["cleanup-notice"].hidden, false);
     assert.match(nodes["cleanup-notice-message"].textContent, /preserve anything you still need before selecting fields to remove/);
     assert.doesNotMatch(nodes["cleanup-notice-message"].textContent, /not used by the plugin/);
@@ -280,8 +314,10 @@ test("the installed client edits items and keeps YAML changes in the session dra
     handlers.get("fields:click")({ target: { closest: () => alternateTab } });
     assert.ok(nodes.fields.querySelectorAll("[role=tab]").some(tab =>
         tab.dataset.tab === alternateTab.dataset.tab && tab.getAttribute("aria-selected") === "true"));
+    assertStartupWarning();
     nodes.search.value = "solution_context.solution_type";
     handlers.get("search:input")();
+    assertStartupWarning();
     assert.equal(nodes["cleanup-notice"].hidden, false);
     assert.match(nodes["cleanup-notice-message"].textContent, /2 profile fields are outside the current template/);
 
@@ -304,9 +340,69 @@ test("the installed client edits items and keeps YAML changes in the session dra
     assert.equal(updated.text.includes('preserve: "needed value"'), true);
     assert.equal(updated.text.includes('remove: "not needed"'), false);
     assert.equal(updated.dirty, true);
+    assertStartupWarning();
     assert.equal(nodes["cleanup-notice"].hidden, false);
     assert.match(nodes["cleanup-notice-message"].textContent, /1 profile field is outside the current template/);
     assert.equal(updated.fields.filter(field => field.outOfTemplate).length, 1);
+
+    nodes.search.value = "documentation.platform";
+    handlers.get("search:input")();
+    let choice = nodes.fields.querySelector(".choice-select");
+    choice.value = "__custom__";
+    choice.events.change();
+    assert.equal(nodes.save.disabled, true);
+    assert.match(nodes["save-hint"].textContent, /documentation\.platform/);
+    let unloadPrevented = false;
+    handlers.get("window:beforeunload")({ preventDefault() { unloadPrevented = true; } });
+    assert.equal(unloadPrevented, true);
+    await context.runCommand("reload-view");
+    assert.equal(nodes.save.disabled, true);
+    await context.runCommand("save");
+    assert.equal(nodes["save-dialog"].open, false);
+    await context.runCommand("changes");
+    assert.equal(nodes["changes-view"].hidden, true);
+    let customInput = nodes.fields.querySelector(".choice-input");
+    customInput.value = "bad\u0085value";
+    customInput.events.input();
+    customInput.events.change();
+    assert.equal(customInput.getAttribute("aria-invalid"), "true");
+    assert.equal(nodes.save.disabled, true);
+    await handlers.get("save-form:submit")({ preventDefault() {} });
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+    nodes.search.value = "identity.project_name";
+    handlers.get("search:input")();
+    assert.equal(nodes.save.disabled, true);
+    nodes.search.value = "documentation.platform";
+    handlers.get("search:input")();
+    customInput = nodes.fields.querySelector(".choice-input");
+    assert.equal(customInput.value, "bad\u0085value");
+    assert.equal(customInput.getAttribute("aria-invalid"), "true");
+    customInput.value = "custom platform";
+    customInput.events.input();
+    await customInput.events.change();
+    assert.equal(nodes.save.disabled, false);
+    assert.equal((await request(panel.url, "state")).fields.find(field => field.key === "documentation.platform").value, "custom platform");
+    choice = nodes.fields.querySelector(".choice-select");
+    customInput = nodes.fields.querySelector(".choice-input");
+    customInput.value = "unfinished";
+    customInput.events.input();
+    assert.equal(nodes.save.disabled, true);
+    choice.value = "in-repo";
+    await choice.events.change();
+    assert.equal(nodes.save.disabled, false);
+    assert.equal((await request(panel.url, "state")).fields.find(field => field.key === "documentation.platform").value, "in-repo");
+    unloadPrevented = false;
+    handlers.get("window:beforeunload")({ preventDefault() { unloadPrevented = true; } });
+    assert.equal(unloadPrevented, false);
+    choice = nodes.fields.querySelector(".choice-select");
+    choice.value = "__custom__";
+    choice.events.change();
+    assert.equal(nodes.save.disabled, true);
+    confirmReload = true;
+    await context.runCommand("reload-view");
+    confirmReload = false;
+    assert.equal(nodes.save.disabled, false);
+    assert.equal((await request(panel.url, "state")).fields.find(field => field.key === "documentation.platform").value, "in-repo");
 
     nodes["review-unused-fields"].focus();
     await handlers.get("review-unused-fields:click")();

@@ -63,14 +63,37 @@ test("invalid custom values leave the draft unchanged and show an accessible err
     input.value = "  ";
     input.events.change();
     assert.deepEqual(changes, []);
-    assert.equal(custom.children[2].hidden, false);
     assert.equal(input["aria-invalid"], "true");
+    const error = custom.children.find(child => child.id === input["aria-errormessage"]);
+    assert.ok(error, "the input must reference its error");
+    assert.equal(error.role, "alert");
+    assert.equal(error.hidden, false);
+    assert.match(error.textContent, /nonempty, single-line custom value/i);
     input.value = "bad\tvalue";
     input.events.change();
     assert.deepEqual(changes, []);
     input.value = "  my format  ";
     input.events.change();
     assert.deepEqual(changes, ["my format"]);
-    assert.equal(custom.children[2].hidden, true);
+    assert.equal(error.hidden, true);
     assert.equal(input["aria-invalid"], undefined);
+    assert.equal(input["aria-errormessage"], undefined);
 });
+
+for (const [description, character] of [
+    ["C1 control", "\u0085"],
+    ["Unicode line separator", "\u2028"],
+    ["Unicode paragraph separator", "\u2029"],
+]) {
+    test(`custom input rejects a ${description} through the accessible error`, () => {
+        const { custom, input, changes } = fixture("madr");
+        input.value = `before${character}after`;
+        input.events.change();
+        assert.deepEqual(changes, []);
+        assert.equal(input["aria-invalid"], "true");
+        const error = custom.children.find(child => child.id === input["aria-errormessage"]);
+        assert.ok(error);
+        assert.equal(error.hidden, false);
+        assert.match(error.textContent, /single-line custom value/i);
+    });
+}

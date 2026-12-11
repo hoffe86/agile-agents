@@ -193,8 +193,6 @@ quality_gates:
   test_bar:
     enabled: true
     fail_fast: true             # Stop at the first non-zero check; set false to aggregate.
-    coverage_threshold_percent: 0      # 0 → coverage gate disabled. Otherwise hard floor (e.g. 80).
-    mutation_score_threshold_percent: 0  # 0 → mutation gate disabled (Stryker / mutmut etc.).
     # Empty enabled commands fail configuration; disabled checks remain visible skips.
     # Run at repo root with the uv-locked Python environment and pwsh available.
     # The helper propagates every failure.
@@ -212,10 +210,10 @@ quality_gates:
       enabled: false            # Off by default — slow, often needs containers / secrets.
     coverage:
       command: ""
-      enabled: false            # On only when coverage_threshold_percent > 0.
+      enabled: false            # Set true and provide a command to run this check.
     mutation:
       command: ""
-      enabled: false            # On only when mutation_score_threshold_percent > 0.
+      enabled: false            # Set true and provide a command to run this check.
 
 # ─── data_science ─────────────────────────────────────────────────────────────
 # Drives the `data-scientist` agent and the `data-science-practices` skill.
@@ -243,17 +241,8 @@ data_science:
 # `testing-practices` owns the E2E contract; commands/frameworks belong to the solution.
 testing:
   smoke:
-    # Start the docs package from its own directory and probe its base path.
-    command:
-      - npm
-      - run
-      - start
-      - --prefix
-      - docs/site
-      - --
-      - --port
-      - "3030"
-    url: "http://127.0.0.1:3030/agile-agents/"
+    command: []
+    url: ""
     timeout_s: 60               # Give up (and fail the gate) after this many seconds.
   e2e:
     framework: "none"           # Browser-level documentation checks are disabled.

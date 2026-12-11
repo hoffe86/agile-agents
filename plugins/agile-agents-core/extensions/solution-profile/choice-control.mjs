@@ -1,11 +1,11 @@
-export function createChoiceControl({ document, id, label, value, choices, onChange }) {
+export function createChoiceControl({ document, id, label, value, choices, pending, onPending = () => {}, onChange }) {
     const select = document.createElement("select");
     const custom = document.createElement("div");
     const customLabel = document.createElement("label");
     const input = document.createElement("input");
     const error = document.createElement("p");
     const current = value ?? "";
-    const isCustom = current !== "" && !choices.includes(current);
+    const isCustom = !!pending || (current !== "" && !choices.includes(current));
 
     select.className = "choice-select";
     for (const [optionValue, text] of [
@@ -26,7 +26,7 @@ export function createChoiceControl({ document, id, label, value, choices, onCha
     input.className = "choice-input";
     input.type = "text";
     input.autocomplete = "off";
-    input.value = isCustom ? current : "";
+    input.value = pending?.value ?? (isCustom ? current : "");
     error.id = `${id}-custom-error`;
     error.className = "field-error";
     error.setAttribute("role", "alert");
@@ -39,23 +39,32 @@ export function createChoiceControl({ document, id, label, value, choices, onCha
         input.removeAttribute("aria-errormessage");
     }
 
+    function showError() {
+        error.textContent = "Enter a nonempty, single-line custom value.";
+        error.hidden = false;
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-errormessage", error.id);
+    }
+
+    if (pending?.invalid) showError();
     select.addEventListener("change", () => {
         clearError();
         custom.hidden = select.value !== "__custom__";
         if (custom.hidden) return onChange(select.value);
+        onPending(input.value, false);
         input.focus();
     });
+    input.addEventListener("input", () => onPending(input.value, !error.hidden));
     input.addEventListener("change", () => {
         const value = input.value.trim();
-        if (!value || /[\x00-\x1f\x7f]/.test(input.value)) {
-            error.textContent = "Enter a nonempty, single-line custom value.";
-            error.hidden = false;
-            input.setAttribute("aria-invalid", "true");
-            input.setAttribute("aria-errormessage", error.id);
+        if (!value || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(input.value)) {
+            showError();
+            onPending(input.value, true);
             return;
         }
         clearError();
-        onChange(value);
+        onPending(input.value, false);
+        return onChange(value);
     });
     return { select, custom, input };
 }

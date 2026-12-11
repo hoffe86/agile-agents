@@ -45,8 +45,11 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .toolbar > button, .pinned > button { display: inline-flex; gap: 8px; align-items: center; justify-content: center; }
-.search { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 140px; }
+#commands { width: 44px; padding: 0; }
+.search { position: relative; display: flex; align-items: center; flex: 1 1 220px; min-width: 140px; }
+.search svg { position: absolute; inset-inline-start: 10px; color: var(--muted); pointer-events: none; }
 .search input { margin-top: 0 !important; min-width: 0; }
+.search input[type="search"] { padding-inline-start: 38px; }
 svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .pinned { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 8px; }
 .pinned button { font-size: 13px; }

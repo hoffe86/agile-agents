@@ -34,6 +34,15 @@ const monaco = await build({
     outdir: "out",
     assetNames: "monaco-[name]",
     loader: { ".ttf": "file" },
+    plugins: [{
+        name: "patched-monaco-dompurify",
+        setup(build) {
+            build.onResolve({ filter: /^\.\/dompurify\/dompurify\.js$/ }, args => {
+                if (!args.importer.replaceAll("\\", "/").endsWith("/monaco-editor/esm/vs/base/browser/domSanitize.js")) return;
+                return { path: fileURLToPath(new URL("node_modules/dompurify/dist/purify.es.mjs", import.meta.url)) };
+            });
+        },
+    }],
     write: false,
 });
 const outputs = [

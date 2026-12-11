@@ -118,7 +118,8 @@ npm test --prefix scripts/solution-profile-canvas
 ```
 
 `esbuild`, `yaml` and `monaco-editor` are pinned build dependencies under
-`scripts/solution-profile-canvas/`, outside the distributed plugin. Include the
+`scripts/solution-profile-canvas/`, outside the distributed plugin. The build
+replaces Monaco's embedded DOMPurify with the patched, locked override. Include the
 generated bundles, assets and licenses in the same change; plugin installation does not build them.
 CI tests the shipped files before installing build dependencies, then rejects
 bundle drift on Linux and Windows. Packaging tests copy core outside this

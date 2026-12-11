@@ -1,7 +1,7 @@
 <!-- GENERATED-BY: scripts/generate-agents-md.ps1 -->
 # AGENTS.md — agile-agents
 
-> Generated from `solution-profile.yaml` on 2026-12-10.
+> Generated from `solution-profile.yaml` on 2026-12-11.
 > Do not edit by hand — use the `solution-profile-interview` skill's bundled generator
 > (this harness repository also provides `scripts/generate-agents-md.ps1` / `.sh` wrappers).
 

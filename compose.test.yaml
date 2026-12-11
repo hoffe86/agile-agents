@@ -12,13 +12,9 @@ services:
       - no-new-privileges:true
     volumes:
       - .:/repo:ro
-      - ./docs/site:/source-docs:ro
     tmpfs:
       - /tmp:uid=1000,gid=1000,mode=1777
-      - /repo/docs/site:uid=1000,gid=1000,mode=0755
     entrypoint: ["/bin/bash", "-euc"]
     command:
       - |
-        tar --exclude=node_modules --exclude=.docusaurus --exclude=.generated -C /source-docs -cf - . | tar -C /repo/docs/site -xf -
-        ln -s /opt/docs/node_modules /repo/docs/site/node_modules
         exec bash plugins/agile-agents-core/skills/test-bar-gate/scripts/run-gate.sh --profile .github/solution-profile.yaml

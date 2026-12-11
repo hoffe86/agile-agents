@@ -825,6 +825,9 @@ test("Save opens the review dialog; only confirming requires a reviewed, valid e
     assert.equal(unavailableReason("save", context), "");
     assert.equal(unavailableReason("save", { ...context, state: { ...state, errors: [{}] } }), "");
     assert.match(unavailableReason("save", { ...context, yamlChanged: true }), /Apply/);
+    assert.match(unavailableReason("save", { ...context, pendingCustom: "documentation.platform" }), /documentation\.platform/);
+    assert.match(unavailableReason("confirm-save", { ...context, pendingCustom: "documentation.platform", reviewedHash: "current" }), /documentation\.platform/);
+    assert.match(unavailableReason("changes", { ...context, pendingCustom: "documentation.platform" }), /documentation\.platform/);
     assert.match(unavailableReason("confirm-save", context), /exact diff/);
     assert.equal(unavailableReason("confirm-save", { ...context, reviewedHash: "current" }), "");
     assert.match(unavailableReason("confirm-save", { ...context, reviewedHash: "old" }), /exact diff/);

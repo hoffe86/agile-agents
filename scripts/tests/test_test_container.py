@@ -15,8 +15,6 @@ class TestContainerTests(unittest.TestCase):
         service = compose["services"]["test"]
         self.assertEqual(service["network_mode"], "none")
         self.assertIn(".:/repo:ro", service["volumes"])
-        self.assertIn("./docs/site:/source-docs:ro", service["volumes"])
-        self.assertTrue(any(item.startswith("/repo/docs/site:") for item in service["tmpfs"]))
         self.assertIn("test-bar-gate/scripts/run-gate.sh", service["command"][0])
 
 

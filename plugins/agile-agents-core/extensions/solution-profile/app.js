@@ -13,6 +13,8 @@ let yamlChanged = false;
 let yamlEditor;
 let yamlEditorLoading;
 let reviewedHash = null;
+const pendingChoices = new Map();
+const commandContext = () => ({ state, busy, yamlChanged, reviewedHash, pendingCustom: pendingChoices.keys().next().value });
 let activeTab = "overview";
 // Central solution facts shown together; each field is edited only here, not in its section tab.
 const OVERVIEW_GROUPS = [
@@ -71,7 +73,7 @@ function saveState() {
     });
     yamlEditor?.updateOptions({ readOnly: !state || busy });
     document.querySelectorAll("[data-action]").forEach(node => {
-        const reason = unavailableReason(node.dataset.action, { state, busy, yamlChanged, reviewedHash });
+        const reason = unavailableReason(node.dataset.action, commandContext());
         node.disabled = !!reason;
         node.title = reason || node.dataset.label || node.textContent;
         if (node.dataset.view) node.setAttribute("aria-pressed", String(node.dataset.view === currentView));
@@ -89,14 +91,14 @@ function saveState() {
     $("custom-model").hidden = !customModel;
     $("model-id").disabled = !customModel || !state || busy;
     $("model-id").required = customModel;
-    $("save-hint").textContent = unavailableReason("save", { state, busy, yamlChanged, reviewedHash }) ||
+    $("save-hint").textContent = unavailableReason("save", commandContext()) ||
         "Save opens the checks and the exact diff for approval.";
     $("close-save").disabled = false;
     $("close-cleanup").disabled = false;
     if ($("cleanup-list").childElementCount) syncCleanup();
     $("cancel-save").disabled = busy;
-    $("reviewed").disabled = !state || busy || !!state.errors.length;
-    $("confirm-hint").textContent = unavailableReason("confirm-save", { state, busy, yamlChanged, reviewedHash }) ||
+    $("reviewed").disabled = !state || busy || !!state.errors.length || pendingChoices.size > 0;
+    $("confirm-hint").textContent = unavailableReason("confirm-save", commandContext()) ||
         "Save writes the profile and regenerates AGENTS.md using the bundled generator.";
 }
 
@@ -434,7 +436,7 @@ function closeCommandEditor() {
 
 async function runCommand(id) {
     if (!commands.some(command => command.id === id) ||
-        unavailableReason(id, { state, busy, yamlChanged, reviewedHash })) return;
+        unavailableReason(id, commandContext())) return;
     if ($("command-dialog").open) closeCommands();
     closeMenu("views", true);
     closeMenu("options", true);
@@ -456,18 +458,23 @@ async function runCommand(id) {
         } catch (e) { error(e.message); }
         finally { busy = false; saveState(); }
     } else if (id === "discard") {
-        if (confirm("Discard the session draft and any unapplied YAML edits, then load the current file?")) {
+        if (confirm("Discard the session draft and any unapplied YAML or custom field edits, then load the current file?")) {
             reviewedHash = null;
-            await act("reload");
+            if (await act("reload")) {
+                pendingChoices.clear();
+                renderFields();
+                saveState();
+            }
         }
     } else if (id === "reload-view") {
-        if (yamlChanged && !confirm("Discard unapplied YAML edits and reload the shared session draft?")) return;
+        if ((yamlChanged || pendingChoices.size) && !confirm("Discard unapplied YAML and custom field edits and reload the shared session draft?")) return;
         busy = true;
         saveState();
         try {
             state = await request("state");
             yamlChanged = false;
             reviewedHash = null;
+            pendingChoices.clear();
             render();
             $("error").hidden = true;
         } catch (e) { error(e.message); }
@@ -634,7 +641,21 @@ function fieldControl(field) {
         customChoice = createChoiceControl({
             document, id, label: field.key.split(".").at(-1).replaceAll("_", " "),
             value: field.value, choices: field.choices,
-            onChange: value => act("edit", { keys: field.keys, value }),
+            pending: pendingChoices.get(field.key),
+            onPending: (value, invalid) => {
+                pendingChoices.set(field.key, { value, invalid });
+                reviewedHash = null;
+                $("reviewed").checked = false;
+                saveState();
+            },
+            onChange: async value => {
+                const updated = await act("edit", { keys: field.keys, value });
+                if (updated) pendingChoices.delete(field.key);
+                if (pendingChoices.has(field.key) || updated) {
+                    renderFields();
+                    saveState();
+                }
+            },
         });
         control = customChoice.select;
     } else if (field.choices || field.kind === "boolean") {
@@ -1028,7 +1049,7 @@ $("model-form").addEventListener("submit", async e => {
 });
 $("save-form").addEventListener("submit", async e => {
     e.preventDefault();
-    if (unavailableReason("confirm-save", { state, busy, yamlChanged, reviewedHash })) return;
+    if (unavailableReason("confirm-save", commandContext())) return;
     if (await act("save", { reviewedHash })) closeSave();
 });
 $("close-save").addEventListener("click", closeSave);
@@ -1191,7 +1212,7 @@ document.addEventListener("click", async e => {
 new ResizeObserver(([entry]) => {
     document.documentElement.style.scrollPaddingTop = `${entry.target.offsetHeight + 16}px`;
 }).observe(document.querySelector(".toolbar-shell"));
-window.addEventListener("beforeunload", e => { if (yamlChanged) { e.preventDefault(); e.returnValue = ""; } });
+window.addEventListener("beforeunload", e => { if (yamlChanged || pendingChoices.size) { e.preventDefault(); e.returnValue = ""; } });
 saveState();
 try { state = await request("state"); render(); }
 catch (e) { error(e.message); $("summary").textContent = "Could not load profile."; }

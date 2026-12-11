@@ -44,7 +44,8 @@ def commands_for(check: str) -> list[list[str]]:
              "eval/deepeval/tests"],
             ["node", "--test",
              "plugins/agile-agents-core/extensions/solution-profile/tests/profile.test.mjs",
-             "plugins/agile-agents-core/extensions/solution-profile/tests/packaging.test.mjs"],
+             "plugins/agile-agents-core/extensions/solution-profile/tests/packaging.test.mjs",
+             "plugins/agile-agents-core/extensions/solution-profile/tests/choice-control.test.mjs"],
         ]
     raise ValueError(f"unknown check: {check}")
 

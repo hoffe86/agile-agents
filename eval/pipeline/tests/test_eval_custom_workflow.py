@@ -155,6 +155,43 @@ class EvalCustomWorkflowTests(unittest.TestCase):
                 if step.get("uses", "").startswith("actions/checkout@"):
                     self.assertEqual(step["with"]["persist-credentials"], "false")
 
+    def test_agent_jobs_install_copilot_cli_from_committed_lockfile(self):
+        cli_root = Path("eval/pipeline/custom-eval/copilot-cli")
+        manifest = json.loads((ROOT / cli_root / "package.json").read_text(encoding="utf-8"))
+        lock = json.loads((ROOT / cli_root / "package-lock.json").read_text(encoding="utf-8"))
+        version = self.wf["env"]["COPILOT_CLI_VERSION"]
+        self.assertEqual(manifest["dependencies"]["@github/copilot"], version)
+        self.assertEqual(lock["packages"][""]["dependencies"]["@github/copilot"], version)
+        cli_package = lock["packages"]["node_modules/@github/copilot"]
+        self.assertEqual(cli_package["version"], version)
+        self.assertTrue(cli_package.get("integrity"))
+        optional_dependencies = cli_package.get("optionalDependencies", {})
+        for dependency in {
+            **cli_package.get("dependencies", {}),
+            **optional_dependencies,
+        }:
+            locked_package = lock["packages"].get(f"node_modules/{dependency}")
+            with self.subTest(dependency=dependency):
+                self.assertIsNotNone(locked_package)
+                if dependency in optional_dependencies:
+                    self.assertEqual(
+                        locked_package["version"],
+                        optional_dependencies[dependency],
+                    )
+                self.assertTrue(locked_package.get("integrity"))
+        for job_name in ("plan", "implement"):
+            install = _steps(self.jobs[job_name])["Install locked Copilot CLI"]["run"]
+            self.assertIn(
+                "npm ci --prefix eval/pipeline/custom-eval/copilot-cli",
+                install,
+            )
+            self.assertIn(
+                'echo "$GITHUB_WORKSPACE/eval/pipeline/custom-eval/copilot-cli/node_modules/.bin" '
+                '>> "$GITHUB_PATH"',
+                install,
+            )
+            self.assertNotIn("npm install --global", install)
+
     def test_no_input_is_interpolated_into_a_script(self):
         for job in self.jobs.values():
             for step in job["steps"]:

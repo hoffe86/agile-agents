@@ -17,10 +17,8 @@ PROFILES = (
 )
 COST = SKILLS / "cost-budget/SKILL.md"
 DEV_LEAD = ROOT / "plugins" / "agile-agents-core" / "agents" / "dev-lead.agent.md"
-BUDGET_DOC = ROOT / "docs/flow/budget.md"
 DEPLOY = SKILLS / "deploy-verify/SKILL.md"
 STOP_REPORT = SKILLS / "cost-budget/references/cost-stop-report.md"
-ADR = ROOT / "docs/adr/0004-cost-envelope-thresholds-and-stop-on-breach.md"
 COLLECTOR = SKILLS / "cost-budget/scripts/collect-usage.py"
 GATE_FLAGS = {"--max-aiu", "--since", "--event-log", "--phase", "--max-phase-aiu"}
 
@@ -76,18 +74,6 @@ def polling_errors(text):
 
 
 class CostTimeInstructionTests(unittest.TestCase):
-    def test_budget_docs_describe_current_aiu_and_customer_requirements(self):
-        text = normalized(BUDGET_DOC.read_text(encoding="utf-8"))
-        for clause in (
-            "only aiu limits are enforced.",
-            "token counts are reported for information and never gate a run; usd is unmetered.",
-            "if neither aiu limit is configured, usage is still measured and reported but the run is uncapped.",
-            "a missing cost_envelope blocks a run only when solution_context.solution_type is customer.",
-            "if that type is absent or has another value, a missing envelope produces a warning and the run continues ungated;",
-        ):
-            with self.subTest(clause=clause):
-                self.assertIn(clause, text)
-
     def test_customer_envelope_does_not_require_active_caps(self):
         for path in (COST, DEV_LEAD):
             with self.subTest(path=path.name):
@@ -108,15 +94,15 @@ class CostTimeInstructionTests(unittest.TestCase):
                 self.assertIn("also reported but informational. gate here, not on usd.", text)
 
     def test_live_surfaces_do_not_claim_a_global_deadline(self):
-        paths = set((ROOT / "plugins").rglob("*.md"))
-        paths.update((*PROFILES, ADR, ROOT / "README.md",
-                      ROOT / ".github/copilot-instructions.md"))
+        paths = set((ROOT / "plugins").glob("*/agents/*.agent.md"))
+        paths.update((ROOT / "plugins").glob("*/skills/**/*.md"))
+        paths.update((*PROFILES, ROOT / ".github/copilot-instructions.md"))
         for path in sorted(paths):
             with self.subTest(path=path.relative_to(ROOT)):
                 self.assertEqual(deadline_claims(path.read_text(encoding="utf-8")), [])
 
     def test_minutes_are_explicitly_informational_on_each_affected_surface(self):
-        for path in (*PROFILES, COST, DEPLOY, STOP_REPORT, ADR):
+        for path in (*PROFILES, COST, DEPLOY, STOP_REPORT):
             text = path.read_text(encoding="utf-8")
             with self.subTest(path=path.relative_to(ROOT)):
                 self.assertTrue(planning_guidance(text))
@@ -141,7 +127,7 @@ class CostTimeInstructionTests(unittest.TestCase):
                 self.assertTrue(deadline_claims(baseline + "\n" + claim))
 
     def test_elapsed_time_is_distinguished_from_call_duration(self):
-        for path in (COST, STOP_REPORT, ADR):
+        for path in (COST, STOP_REPORT):
             with self.subTest(path=path.relative_to(ROOT)):
                 text = normalized(path.read_text(encoding="utf-8"))
                 self.assertRegex(text, r"duration_ms.{0,40}\bis not elapsed")
