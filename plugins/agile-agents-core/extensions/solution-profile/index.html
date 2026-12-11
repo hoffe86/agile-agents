@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Solution profile</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/monaco.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -69,6 +70,7 @@
       <p class="muted">Preserve comments and unfamiliar keys. Missing fields can be added here.
         Apply edits to the draft before reviewing or saving.</p>
       <textarea id="yaml" spellcheck="false" rows="28"></textarea>
+      <div id="yaml-editor" hidden></div>
       <button id="apply-yaml" data-action="apply-yaml" type="button" disabled>Apply YAML to draft</button>
     </section>
     <section id="changes-view" aria-label="Change review" hidden>

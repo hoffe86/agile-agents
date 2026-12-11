@@ -100,8 +100,10 @@ entry, including its comments, at the template position in the draft.
 Each field's guidance sits behind its help icon and appears on hover or keyboard
 focus (Escape dismisses it); search still matches that guidance.
 
-Consumers do not run npm or install dependencies. The committed `yaml.cjs`
-bundle includes the locked YAML parser and its `yaml.LICENSE`; the runtime
+Consumers do not run npm or install dependencies. The YAML view uses the
+locally bundled Monaco editor; if it cannot load, the plain YAML editor remains
+available. The committed bundles include the locked YAML parser and Monaco,
+with their licenses and third-party notices; the runtime
 supplies the Copilot SDK. The extension requires Node.js 22+. Saving and
 generating `AGENTS.md` also needs Bash and Python 3 on Unix, or PowerShell
 (`pwsh`) on Windows.
@@ -115,9 +117,9 @@ npm run check:bundle --prefix scripts/solution-profile-canvas
 npm test --prefix scripts/solution-profile-canvas
 ```
 
-`esbuild` and `yaml` are pinned build-only dependencies under
+`esbuild`, `yaml` and `monaco-editor` are pinned build dependencies under
 `scripts/solution-profile-canvas/`, outside the distributed plugin. Include the
-generated bundle and license in the same change; plugin installation does not build them.
+generated bundles, assets and licenses in the same change; plugin installation does not build them.
 CI tests the shipped files before installing build dependencies, then rejects
 bundle drift on Linux and Windows. Packaging tests copy core outside this
 checkout without `node_modules`, stub only the SDK connection, and exercise

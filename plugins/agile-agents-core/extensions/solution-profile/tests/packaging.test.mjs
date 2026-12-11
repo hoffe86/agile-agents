@@ -92,7 +92,28 @@ async function fixture(t, { restore = false, prepare } = {}) {
     };
 }
 
-test("the installed client edits items and removes only selected obsolete profile data", async t => {
+test("the installed canvas serves Monaco and its assets locally under the restrictive policy", async t => {
+    const { open } = await fixture(t);
+    const panel = await open("monaco-assets");
+    const origin = new URL(panel.url).origin;
+    const page = await fetch(origin);
+    const policy = page.headers.get("content-security-policy");
+    assert.match(policy, /font-src 'self'/);
+    assert.match(policy, /worker-src 'self'/);
+    assert.match(policy, /script-src 'self'/);
+    for (const [file, type] of [
+        ["monaco.js", "text/javascript"], ["monaco-worker.js", "text/javascript"],
+        ["monaco.css", "text/css"], ["monaco-codicon.ttf", "font/ttf"],
+    ]) {
+        const response = await fetch(`${origin}/${file}`);
+        assert.equal(response.status, 200, file);
+        assert.match(response.headers.get("content-type"), new RegExp(`^${type}`));
+        assert.ok((await response.arrayBuffer()).byteLength > 0, file);
+    }
+    assert.equal((await fetch(`${origin}/monaco.LICENSE`)).status, 401);
+});
+
+test("the installed client edits items and keeps YAML changes in the session draft", async t => {
     const legacy = `${valid.replace("primary_languages:", "frameworks: [one, two], primary_languages:")
         .replace("project_name: consumer", 'project_name: consumer, codename: ""')}engagement_context:\n  preserve: "needed value"\n  remove: "not needed"\n`;
     const { consumer, open } = await fixture(t, {
@@ -166,6 +187,7 @@ test("the installed client edits items and removes only selected obsolete profil
                 this.append(...children);
             },
             addEventListener(type, handler) { this.events[type] = handler; handlers.set(`${this.id}:${type}`, handler); },
+            dispatchEvent(event) { handlers.get(`${this.id}:${event.type}`)?.(event); },
             querySelectorAll(selector) {
                 const descendants = parent => parent.children.flatMap(child => [child, ...descendants(child)]);
                 return descendants(this).filter(child => child.isConnected && matches(child, selector));
@@ -188,6 +210,8 @@ test("the installed client edits items and removes only selected obsolete profil
         return node;
     };
     const nodes = Object.fromEntries(ids.map(id => [id, Object.assign(makeNode("div"), { id, isConnected: true })]));
+    Object.assign(nodes.save, { tagName: "BUTTON", dataset: { action: "save" } });
+    Object.assign(nodes["apply-yaml"], { tagName: "BUTTON", dataset: { action: "apply-yaml" } });
     const toolbar = makeNode("header");
     toolbar.className = "toolbar-shell";
     toolbar.isConnected = true;
@@ -203,6 +227,10 @@ test("the installed client edits items and removes only selected obsolete profil
         querySelectorAll: selector => [...allNodes].filter(node => node.isConnected && matches(node, selector)),
         addEventListener() {},
     };
+    let editorText;
+    let onEditorChange;
+    let editorOptions;
+    let failEditorLoad = true;
     const context = {
         commands, unavailableReason, createChoiceControl, document, location: address,
         sessionStorage: { getItem() { return null; }, setItem() {} },
@@ -215,11 +243,31 @@ test("the installed client edits items and removes only selected obsolete profil
         requestAnimationFrame: () => 0,
         cancelAnimationFrame() {},
         confirm: () => false,
+        Event: class { constructor(type) { this.type = type; } },
+        matchMedia: () => ({ matches: false, addEventListener() {} }),
+        loadMonaco: async () => {
+            if (failEditorLoad) throw new Error("Editor unavailable");
+            return { editor: {
+            create(_node, options) {
+                editorOptions = options;
+                editorText = options.value;
+                return {
+                    getValue: () => editorText,
+                    setValue(value) { editorText = value; onEditorChange(); },
+                    onDidChangeModelContent(handler) { onEditorChange = handler; },
+                    updateOptions() {},
+                    layout() {},
+                };
+            },
+            setTheme() {},
+            } };
+        },
     };
     document.activeElement = nodes["review-unused-fields"];
     const client = app.replace(/^import \{ commands, unavailableReason \} from "\.\/commands\.mjs";\s*/, "")
-        .replace(/^import \{ createChoiceControl \} from "\.\/choice-control\.mjs";\s*/, "");
-    await runInNewContext(`(async () => { ${client}\n})()`, context);
+        .replace(/^import \{ createChoiceControl \} from "\.\/choice-control\.mjs";\s*/, "")
+        .replace('import("./monaco.js")', "loadMonaco()");
+    await runInNewContext(`(async () => { ${client}\nglobalThis.runCommand = runCommand; })()`, context);
 
     assert.equal(nodes["cleanup-notice"].hidden, false);
     assert.match(nodes["cleanup-notice-message"].textContent, /preserve anything you still need before selecting fields to remove/);
@@ -322,6 +370,29 @@ test("the installed client edits items and removes only selected obsolete profil
     handlers.get("search:input")();
     assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Not in profile");
     assert.match(nodes.fields.querySelector(".status-tip").textContent, /not present in the current draft/);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+
+    await context.runCommand("yaml");
+    await Promise.resolve();
+    assert.match(nodes.error.textContent, /plain YAML editor remains available/);
+    assert.equal(nodes.yaml.hidden, false);
+    failEditorLoad = false;
+    await context.runCommand("form");
+    await context.runCommand("yaml");
+    await Promise.resolve();
+    assert.equal(editorOptions.language, "yaml");
+    assert.equal(editorOptions.tabFocusMode, true);
+    assert.equal(nodes.error.hidden, true);
+    editorText = `# kept in the editor\n${editorText}`;
+    onEditorChange();
+    assert.equal(nodes["apply-yaml"].disabled, false);
+    assert.equal(nodes.save.disabled, true);
+    await context.runCommand("form");
+    await context.runCommand("yaml");
+    assert.match(nodes.yaml.value, /^# kept in the editor/);
+    await context.runCommand("apply-yaml");
+    assert.match((await request(panel.url, "state")).text, /^# kept in the editor/);
+    assert.equal(nodes["apply-yaml"].disabled, true);
     assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
 });
 

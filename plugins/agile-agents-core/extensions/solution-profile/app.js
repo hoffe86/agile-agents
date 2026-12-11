@@ -10,6 +10,8 @@ if (location.hash) {
 let state;
 let busy = false;
 let yamlChanged = false;
+let yamlEditor;
+let yamlEditorLoading;
 let reviewedHash = null;
 let activeTab = "overview";
 // Central solution facts shown together; each field is edited only here, not in its section tab.
@@ -67,6 +69,7 @@ function saveState() {
     document.querySelectorAll("button, input, textarea, select").forEach(node => {
         node.disabled = !state || busy || node.dataset.missing === "true";
     });
+    yamlEditor?.updateOptions({ readOnly: !state || busy });
     document.querySelectorAll("[data-action]").forEach(node => {
         const reason = unavailableReason(node.dataset.action, { state, busy, yamlChanged, reviewedHash });
         node.disabled = !!reason;
@@ -134,7 +137,43 @@ function switchView(view) {
     currentView = view;
     for (const name of ["form", "yaml", "changes"]) $(`${name}-view`).hidden = name !== view;
     $("view-title").textContent = commands.find(command => command.id === view).label;
+    if (view === "yaml") void openYamlEditor();
     saveState();
+}
+
+async function openYamlEditor() {
+    if (yamlEditor) { yamlEditor.layout(); return; }
+    if (yamlEditorLoading) return;
+    yamlEditorLoading = true;
+    try {
+        const { editor } = await import("./monaco.js");
+        const theme = matchMedia("(prefers-color-scheme: dark)");
+        $("yaml-editor").hidden = false;
+        yamlEditor = editor.create($("yaml-editor"), {
+            value: $("yaml").value, language: "yaml", ariaLabel: "Draft YAML",
+            theme: theme.matches ? "vs-dark" : "vs", automaticLayout: true,
+            minimap: { enabled: false }, readOnly: !state || busy,
+            scrollBeyondLastLine: false, tabSize: 2, tabFocusMode: true,
+        });
+        theme.addEventListener("change", () => editor.setTheme(theme.matches ? "vs-dark" : "vs"));
+        yamlEditor.onDidChangeModelContent(() => {
+            const text = yamlEditor.getValue();
+            if (text === $("yaml").value) return;
+            $("yaml").value = text;
+            $("yaml").dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        $("yaml").hidden = true;
+        if ($("error").textContent.startsWith("Monaco editor could not load;")) $("error").hidden = true;
+        if (currentView === "yaml") yamlEditor.layout();
+    } catch (e) {
+        yamlEditor?.dispose();
+        yamlEditor = undefined;
+        $("yaml-editor").hidden = true;
+        $("yaml").hidden = false;
+        error(`Monaco editor could not load; the plain YAML editor remains available. ${e.message}`);
+    } finally {
+        yamlEditorLoading = false;
+    }
 }
 
 function actionButton(command) {
@@ -915,6 +954,7 @@ function render() {
         element("span", `${state.errors.length} errors`, "badge"),
     );
     $("yaml").value = state.text;
+    if (yamlEditor && yamlEditor.getValue() !== state.text) yamlEditor.setValue(state.text);
     $("diff").textContent = state.diff;
     $("save-diff").textContent = state.diff || "(No YAML changes; Save retries AGENTS.md regeneration.)";
     $("reviewed").checked = reviewedHash === state.hash;

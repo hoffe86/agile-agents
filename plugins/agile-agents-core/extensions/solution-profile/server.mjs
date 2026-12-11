@@ -15,6 +15,10 @@ const assets = new Map([
     ["/style.css", ["style.css", "text/css; charset=utf-8"]],
     ["/commands.mjs", ["commands.mjs", "text/javascript; charset=utf-8"]],
     ["/choice-control.mjs", ["choice-control.mjs", "text/javascript; charset=utf-8"]],
+    ["/monaco.js", ["monaco.js", "text/javascript; charset=utf-8"]],
+    ["/monaco-worker.js", ["monaco-worker.js", "text/javascript; charset=utf-8"]],
+    ["/monaco.css", ["monaco.css", "text/css; charset=utf-8"]],
+    ["/monaco-codicon.ttf", ["monaco-codicon.ttf", "font/ttf"]],
 ]);
 
 export async function createStore(root, workspace) {
@@ -170,7 +174,7 @@ export async function startServer(storeSource, { listModels } = {}) {
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("Referrer-Policy", "no-referrer");
-        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'");
+        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; font-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'");
         function json(status, data) {
             res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
             res.end(JSON.stringify(data));

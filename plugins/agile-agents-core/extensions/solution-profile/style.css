@@ -151,6 +151,9 @@ input:not([type="checkbox"]), select, textarea {
   background-size: 5px 5px; background-repeat: no-repeat;
 }
 textarea { resize: vertical; font-size: 13px; line-height: 1.6; tab-size: 2; }
+textarea[hidden] { display: none; }
+#yaml-editor { height: min(65vh, 640px); min-height: 320px; margin: 6px 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+#yaml-editor[hidden] { display: none; }
 input[type="checkbox"] { width: 20px; height: 20px; margin: 0 8px 0 0; vertical-align: middle; }
 .group { padding: 18px; border: 1px solid var(--border); border-radius: 9px; margin: 16px 0; }
 .tab-bar { display: flex; align-items: flex-end; gap: 4px; margin: 16px 0 0; border-bottom: 1px solid var(--border); }
