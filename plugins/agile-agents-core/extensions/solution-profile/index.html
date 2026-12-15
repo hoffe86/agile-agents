@@ -20,7 +20,7 @@
     <div class="toolbar" role="region" aria-label="Profile toolbar">
       <label class="search" for="search">
         <span class="sr-only">Find a field</span>
-        <fluent-text-input id="search" type="text" placeholder="Find a field..." aria-controls="fields">
+        <fluent-text-input id="search" type="text" value="" placeholder="Find a field..." aria-controls="fields">
           <svg slot="start" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
         </fluent-text-input>
       </label>
@@ -90,7 +90,7 @@
       <fluent-button id="close-commands" type="button" aria-label="Close commands">Close</fluent-button>
     </div>
     <label for="command-search">Find a canvas action</label>
-    <fluent-text-input id="command-search" type="text" placeholder="Search commands..." autocomplete="off"></fluent-text-input>
+    <fluent-text-input id="command-search" type="text" value="" placeholder="Search commands..." autocomplete="off"></fluent-text-input>
     <p class="muted">Canvas actions only. Profile commands are never executed.</p>
     <div id="command-results" role="group" aria-label="Available commands"></div>
     <p id="command-empty" role="status" hidden>No matching commands.</p>
@@ -113,7 +113,7 @@
       </select>
       <div id="custom-model" hidden>
         <label for="model-id">Custom model ID</label>
-        <fluent-text-input id="model-id" type="text" autocomplete="off" disabled></fluent-text-input>
+        <fluent-text-input id="model-id" type="text" value="" autocomplete="off" disabled></fluent-text-input>
       </div>
       <p id="model-error" class="field-error" role="alert" tabindex="-1" hidden></p>
       <div class="dialog-actions">
@@ -154,10 +154,10 @@
       </select>
       <div id="custom-language" hidden>
         <label for="language-name">Custom language name</label>
-        <fluent-text-input id="language-name" type="text" autocomplete="off" disabled></fluent-text-input>
+        <fluent-text-input id="language-name" type="text" value="" autocomplete="off" disabled></fluent-text-input>
       </div>
       <label for="language-version">Version <span class="muted">(optional)</span></label>
-      <fluent-text-input id="language-version" type="text" placeholder="For example: 3.12 or net9.0" autocomplete="off"></fluent-text-input>
+      <fluent-text-input id="language-version" type="text" value="" placeholder="For example: 3.12 or net9.0" autocomplete="off"></fluent-text-input>
       <p id="language-error" class="field-error" role="alert" tabindex="-1" hidden></p>
       <div class="dialog-actions">
         <fluent-button id="cancel-language" type="button">Cancel</fluent-button>
@@ -177,7 +177,7 @@
         <ul id="items-list" class="tags"></ul>
         <label for="item-input">New item</label>
         <div class="item-add-row">
-          <fluent-text-input id="item-input" type="text" autocomplete="off"></fluent-text-input>
+          <fluent-text-input id="item-input" type="text" value="" autocomplete="off"></fluent-text-input>
           <fluent-button id="add-item" type="button" aria-label="Add item">+</fluent-button>
         </div>
       </fieldset>
@@ -196,7 +196,7 @@
       </div>
       <p class="muted" id="command-editor-description"><span id="command-editor-path" class="path"></span>Enter the executable and one argument per row. No shell evaluation: quotes, pipes and variables are passed literally.</p>
       <label for="command-executable">Executable</label>
-      <fluent-text-input id="command-executable" type="text" required autocomplete="off" spellcheck="false" placeholder="For example: npm, dotnet or python"></fluent-text-input>
+      <fluent-text-input id="command-executable" type="text" value="" required autocomplete="off" spellcheck="false" placeholder="For example: npm, dotnet or python"></fluent-text-input>
       <fieldset class="command-args">
         <legend>Arguments</legend>
         <ol id="command-args"></ol>

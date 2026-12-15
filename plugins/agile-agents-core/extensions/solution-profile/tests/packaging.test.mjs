@@ -229,7 +229,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
         const classes = new Set();
         const node = {
             tagName: tag.toUpperCase(), dataset: {}, children: [], style: {}, events: {}, isConnected: false,
-            disabled: false, value: "", checked: false, open: false, hidden: false,
+            disabled: false, value: tag === "fluent-text-input" ? undefined : "", checked: false, open: false, hidden: false,
             scrollWidth: 0, clientWidth: 0, offsetWidth: 0,
             classList: {
                 add: (...names) => names.forEach(name => classes.add(name)),
@@ -262,7 +262,10 @@ test("the installed client edits items and keeps YAML changes in the session dra
                 return descendants(this).filter(child => child.isConnected && matches(child, selector));
             },
             querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
-            setAttribute(name, value) { attributes.set(name, String(value)); },
+            setAttribute(name, value) {
+                attributes.set(name, String(value));
+                if (name === "value" && this.tagName === "FLUENT-TEXT-INPUT") this.value = String(value);
+            },
             removeAttribute(name) { attributes.delete(name); },
             getAttribute(name) {
                 if (attributes.has(name)) return attributes.get(name);
@@ -281,6 +284,11 @@ test("the installed client edits items and keeps YAML changes in the session dra
     };
     const tagsById = new Map([...page.matchAll(/<([\w-]+)\b[^>]*\bid="([^"]+)"/g)].map(([, tag, id]) => [id, tag]));
     const nodes = Object.fromEntries(ids.map(id => [id, Object.assign(makeNode(tagsById.get(id)), { id, isConnected: true })]));
+    for (const [, attributes] of page.matchAll(/<fluent-text-input\b([^>]*)>/g)) {
+        const id = attributes.match(/\bid="([^"]+)"/)?.[1];
+        const value = attributes.match(/\bvalue="([^"]*)"/)?.[1];
+        if (id && value !== undefined) nodes[id].setAttribute("value", value);
+    }
     for (const [, id, action] of page.matchAll(/id="([^"]+)"[^>]*data-action="([^"]+)"/g))
         nodes[id].dataset.action = action;
     const toolbar = makeNode("header");
@@ -343,6 +351,8 @@ test("the installed client edits items and keeps YAML changes in the session dra
         .replace('import("./monaco.js")', "loadMonaco()");
     await runInNewContext(`(async () => { ${client}\nglobalThis.runCommand = runCommand; })()`, context);
 
+    assert.equal(nodes.search.value, "", "Fluent search must start with an explicit empty value");
+    assert.ok(nodes.fields.childElementCount > 0, nodes.error.textContent);
     const assertStartupWarning = () => assert.ok(nodes.issues.children.some(item =>
         item.textContent.includes("testing.smoke — Startup is not verified.")));
     assertStartupWarning();
