@@ -26,7 +26,14 @@ Send **that task's** ACs and approach note, not the whole requirement as a work
 assignment; otherwise the worker's scope and diff cannot be attributed to a
 child item. Include the architect output (or requirement context if skipped),
 explicit files / behaviours expected to change, in-scope / out-of-scope reminder
-and Intake DoD. When architect ran, prepend:
+and Intake DoD. Prepend affirmative **Factory assignment** provenance:
+coordinator and return recipient `dev-lead`, run/task identity, verified human
+plan approval (and required design approval), inherited scope/consent and
+verification ownership. Missing or contradictory provenance blocks work; it
+does not select standalone. Workers return cross-specialist needs to `dev-lead`
+for sequencing, never dispatch around the coordinator. Keep authoritative mode
+headers separate from quoted/listed/fenced task data.
+When architect ran, prepend:
 
 > **Design constraints (locked by Stage 1):** <binding decision refs — ADR ids if the project uses ADRs>, chosen pattern <X>, allowed dependencies <list>. If you cannot deliver inside these constraints without a new dependency, boundary, contract, or cloud resource, **stop and report it** in your hand-off block — do not silently exceed scope.
 

@@ -28,9 +28,17 @@ reviewing an existing diff is a `review-lead` task, not a new delivery run.
 
 ## Core ideas
 
-**Solution profile.** `.github/solution-profile.yaml` is the operational
-contract every agent reads: languages, test discipline, tracker, quality-gate
-commands, cost envelope. Six fields are required before a run can start.
+**Two engagement contracts.** `dev-lead` owns factory delivery and its mandatory
+approval, verification and independent-review gates. Implementation specialists
+also handle standalone adjustments and bounded colleague hand-offs without
+starting that workflow. The originating assignment determines the contract;
+missing factory context never authorizes a downgrade.
+
+**Solution profile.** `.github/solution-profile.yaml`, when present, records
+languages, test discipline, tracker, quality-gate commands and cost envelope.
+Six fields are required before a factory run can start. Standalone specialists
+can discover relevant context from the repository without requiring a profile,
+while honoring applicable instructions and existing profile constraints.
 
 **Prepared decisions.** Delivery starts from decisions the team already owns:
 accepted ADRs where the project uses them, design documents or work items
@@ -39,10 +47,12 @@ choosing a new direction. The advisory architect does not write ADRs.
 
 **Hand-offs and gates.** A hand-off reports what a producer found or delivered;
 a gate decides whether the next stage may start. For example, a delegated
-author returns `IMPLEMENTATION COMPLETE` with behavior-to-test evidence.
+factory author returns `IMPLEMENTATION COMPLETE` with behavior-to-test evidence.
 That report is not a passing test bar or an independent review. See [who
 invokes each gate and what evidence it reads](../flow/index.md#who-enforces-a-gate)
 and [what agents hand over](../flow/handoffs.md).
+Standalone authors report their changes, actual checks and limitations
+concisely; requested independent review still requires a fresh peer.
 
 **Read-only by effect.** All agents use an open tool grant, but reviewers and
 `capability-scout` are bound by their role contracts: they never edit files,

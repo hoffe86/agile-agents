@@ -1,5 +1,31 @@
 # Implement and quality gates
 
+## Standalone specialist work
+
+Use `coding`, `infrastructure` or an applicable `data-scientist` directly for a
+bounded fix or adjustment, including after factory delivery. A direct user
+request or a peer task carrying that request establishes standalone work;
+missing or contradictory assignment context requires clarification, not a
+guess. No profile, bootstrap interview, formal factory plan or automatic review
+fan-out is required merely to begin.
+
+Specialists honor repository instructions, accepted decisions and existing
+profile constraints. They discover relevant context, run task/risk-relevant
+checks and report actual results and limitations. Missing verification is not
+success. Explicit role disablement, privacy, consent and deployment boundaries
+remain binding.
+
+A specialist may hand off bounded work within the request to a colleague,
+such as `coding` asking `infrastructure` to change IaC. Pass the originating
+contract, scope, constraints, dependencies and evidence; the recipient owns its
+discipline's changes and checks, then returns its result to the initiator.
+Sequence dependent edits and avoid overlapping writers. See
+[standalone hand-offs](handoffs.md#standalone-colleague-hand-offs).
+
+The remaining sections describe factory work coordinated by `dev-lead`.
+An active factory task retains its approvals and gates, including when another
+specialist is needed; route that work through the coordinator.
+
 ## One task at a time
 
 Approved tasks run sequentially in dependency order. For each application or IaC

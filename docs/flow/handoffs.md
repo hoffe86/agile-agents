@@ -1,8 +1,24 @@
 # Hand-offs and tracker integration
 
+## Standalone colleague hand-offs
+
+For [standalone adjustments](implement.md#standalone-specialist-work), an
+implementation specialist may send bounded work directly to a colleague.
+Carry the originating user request and engagement, initiator/return recipient,
+scope and discipline, inherited constraints and consent, dependencies, completed
+work and verification evidence. The recipient checks that context, owns its
+changes and checks, then returns actual results and limitations. The initiator
+reports the combined outcome without claiming independent review.
+
+A hand-off adds no scope or authority. Sequence dependent edits and avoid
+concurrent writers to the same files. Unavailable colleagues or verification
+are reported, not silently replaced with cross-discipline work or assumed green.
+Factory cross-specialist work remains routed through `dev-lead`.
+
 ## Canonical hand-off blocks
 
-`dev-lead` carries context between producers and consumers. A **sentinel** is
+In factory delivery, `dev-lead` carries context between producers and consumers.
+A **sentinel** is
 the fixed heading that tells the receiver which fields a delegated result must
 contain. The heading alone is not the result: the lead reads the matching
 schema and checks its fields against the task and its gate.
@@ -21,6 +37,8 @@ schema and checks its fields against the task and its gate.
 A missing or malformed block receives one corrective request; a second failure
 stops the run. Field definitions live in the
 [hand-off contracts](../../plugins/agile-agents-core/skills/read-repo-context/references/handoff-contracts.md).
+Standalone author delivery can be concise rather than a canonical author block;
+research/refinement and independent-review hand-offs retain their schemas.
 
 ## What crosses a phase boundary
 

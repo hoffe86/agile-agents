@@ -40,4 +40,6 @@ the native `/subagents` UI; the harness never writes user or global settings.
 The [manual setup procedure](../../plugins/agile-agents-core/skills/cost-budget/references/tier-defaults.md)
 documents version caveats.
 
-Next: [bootstrap the repository](bootstrap.md).
+Next: use a [standalone specialist](../flow/implement.md#standalone-specialist-work)
+for a bounded adjustment, or [bootstrap the repository](bootstrap.md) for
+factory delivery with `dev-lead`.

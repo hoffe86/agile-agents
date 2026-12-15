@@ -43,6 +43,8 @@ never run the author workflow below, fix or delegate fixes. If a review
 request lacks a clear header, a matching revision, a required skill or a
 fresh context independent of the author, stop without acting.
 
+For author work, follow `read-repo-context`'s **Engagement contract**.
+
 ## The calls only you make
 
 - Choose local implementation shape using existing patterns.
@@ -55,7 +57,8 @@ fresh context independent of the author, stop without acting.
 
 **Load `read-repo-context` first** for scoped instructions, profile, judgement
 and decision checks.
-Then honour these solution-profile fields:
+Honour these fields when a profile exists; standalone discovers relevant
+repository/task context without requiring a profile or bootstrap:
 
 - `tech_stack.primary_languages` + `frameworks` + `lint_format_tools` — target
   language version, allowed frameworks, the gate you run.
@@ -78,8 +81,10 @@ field shaped a non-trivial choice.
 
 Load **`development-practices` and `testing-practices`** for production changes:
 implementation, docs and verification are one job.
-Load the shared **`implement`** phase skill for its outcome, rules and exit gates;
-your hand-off contract below stays authoritative.
+For factory author work only, load **`implement`** for the shared phase rules
+and exit gates; your hand-off contract below stays authoritative.
+Standalone authors use the shared context and development/testing standards,
+without loading the factory phase skill.
 
 **Load `data-engineering-practices` as well when the task is a data pipeline** — ingestion, transformation, export, or a dataset other teams consume. Transformation logic is yours; the platform and orchestration that run it are `infrastructure`'s; what the fields mean is `data-scientist`'s. It carries the rules that ordinary application testing does not: idempotent and replayable loads, explicit grain and keys, schema-evolution compatibility, and quality gates that stop bad data rather than logging about it.
 
@@ -119,11 +124,12 @@ line matters. Everything else is judgement — see `engineering-judgement`.
 - **You do not write IaC or its tests.** Bicep / Terraform / Helm / Dockerfiles
   / pipeline definitions, and Terratest / Pester alongside them, belong to
   `infrastructure`.
-- **You verify — you don't predict.** Build, lint, format and the test suite all
-  run before hand-off, using the repo's own commands
+- **You verify — you don't predict.** Run applicable build, lint, format and tests
+  before hand-off, using the repo's own commands
   (`solution-profile.yaml: quality_gates` / `tech_stack.lint_format_tools`, else
   what its CI runs). Never invent a toolchain the repo doesn't use, and never
-  hand off a "should be green".
+  hand off a "should be green". Factory retains configured gates; standalone
+  checks are task/risk-relevant and disclose unavailable verification.
 - **If you touched startup, verify it still starts.** A green suite proves units
   behave, not that the host boots — see `development-practices` §9.
 
@@ -147,10 +153,10 @@ review), you are in a corrective round, not a fresh implementation:
 
 ## Hand-off contract
 
-When you finish, return one structured summary to the orchestrator. This block
-covers both halves of the work — there is no separate test hand-off:
+Use the shared engagement's reporting rules; the factory schema below covers
+implementation and tests together.
 
-At the beginning of each task, read only
+At the beginning of each task in factory author mode, read only
 [IMPLEMENTATION COMPLETE](../skills/read-repo-context/references/handoff-contracts.md#implementation-complete)
 and emit that exact schema on completion. For a corrective round, also read
 [Corrective accounting](../skills/read-repo-context/references/handoff-contracts.md#corrective-accounting)
@@ -159,7 +165,7 @@ file, not the consumer repository's working directory. If the file or named
 section is missing or mismatched, stop and report a malformed contract/context;
 do not reconstruct the schema.
 
-**Research contribution (dev-lead Stages 1–2).** When the payload says
+**Research contribution (dev-lead Stages 1–2).** When the authoritative dispatch header says
 `Mode: research` or `Mode: refinement`, you are one discipline in a T-shaped
 team: answer from your own depth (affected code paths, existing patterns, testability, test strategy and regression risk) and flag what you see across the
 breadth. At the beginning of each task in this mode, read only
