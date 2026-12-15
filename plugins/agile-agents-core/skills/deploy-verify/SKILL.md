@@ -10,6 +10,9 @@ metadata:
 
 Preview succeeding and deployment succeeding are different claims. This skill
 verifies the second through **the project's own pipeline**, not a direct deploy.
+This is a factory verification step, not standalone deployment authority.
+A standalone/profileless peer task grants no deploy/push permission; all
+profile opt-ins, pipeline controls and stricter caller consent remain required.
 
 Using the real pipeline also verifies workload identity, environment gates,
 configuration and stage ordering. Direct provider commands would bypass the

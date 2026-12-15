@@ -1,9 +1,17 @@
 # How the plugin fits together
 
-The unit of delivery is **one prepared requirement in one consuming solution**.
+The factory unit of delivery is **one prepared requirement in one consuming solution**.
 The team supplies the intended outcome, decisions and access. The plugin supplies
 roles and a sequence of decisions about the work. It is not a hosted project
 management service, a CI runner or a replacement for the team that accepts the change.
+
+For standalone work, the unit is a bounded user-requested specialist task.
+Specialists share engineering standards with the factory but can discover
+repository context without mandatory profile setup and hand bounded work to
+colleagues. They report relevant checks and limitations, not factory assurance.
+The originating assignment preserves its scope and authority across hand-offs;
+an active factory task cannot downgrade to standalone. See
+[the engagement distinction](../flow/implement.md#standalone-specialist-work).
 
 ## System context
 

@@ -1,6 +1,10 @@
 # Getting started
 
-Three steps take a repository from nothing to a first reviewed change:
+Start by [installing](installation.md) the core plugin. For a focused fix or
+adjustment, use an [implementation specialist directly](../flow/implement.md#standalone-specialist-work):
+no bootstrap or factory run is required. Existing repository constraints apply.
+
+For a first factory-delivered, independently reviewed change:
 
 1. [**Install**](installation.md) the `agile-agents-core` plugin from the
    `agentic-universe` marketplace.

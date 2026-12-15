@@ -1,7 +1,7 @@
 <!-- GENERATED-BY: scripts/generate-agents-md.ps1 -->
 # AGENTS.md — agile-agents
 
-> Generated from `solution-profile.yaml` on 2026-12-11.
+> Generated from `solution-profile.yaml` on 2026-12-14.
 > Do not edit by hand — use the `solution-profile-interview` skill's bundled generator
 > (this harness repository also provides `scripts/generate-agents-md.ps1` / `.sh` wrappers).
 
@@ -22,13 +22,22 @@ profile selected for generation), repository instructions and the configured
 
 ## How to interact
 
+Implementation specialists also handle standalone user-requested adjustments,
+including after factory delivery, without mandatory profile setup or factory
+ceremony. They honor applicable repository/profile constraints, own relevant
+checks and disclose limitations. Bounded colleague hand-offs preserve the
+originating request, engagement, scope, consent and evidence; they add no
+authority. An active factory assignment cannot downgrade to standalone.
+Standalone author results may be concise; contribution and independent-review
+hand-offs retain their schemas and restrictions.
+
 `dev-lead` supervises Research → Plan → Implement → Review against prepared
 decisions. Plans need human approval; tracker tasks are conditional on the
 profile. After approval, `dev-lead` may author an approved application/IaC task
 and its tests directly or delegate it to the relevant specialist; data-science
 analysis remains delegated to `data-scientist`. Tasks are
 implemented sequentially and authors own their tests; reviewers are independent.
-Workers return these canonical hand-off blocks:
+Factory workers return these canonical hand-off blocks:
 
 - `IMPLEMENTATION COMPLETE` (coding — production code **and** the tests covering it)
 - `ANALYSIS COMPLETE` (data-scientist — an answer plus its evidence)
@@ -110,7 +119,7 @@ Autonomous development lead. Takes a single, already-prepared requirement and dr
 
 ### `infrastructure`
 
-Implements Infrastructure as Code (IaC) in whatever technology the project declares — Terraform, Bicep, CloudFormation, Pulumi, ARM, Helm / Kustomize, Dockerfiles, and CI/CD pipeline definitions. Cloud- and tool-agnostic by contract: `solution-profile.yaml` declares the cloud, IaC tool, module source, hosting model, secrets store and naming / tagging conventions, and the agent routes to whichever implementation skill the project installed — falling back to the repo's own conventions and the provider's documentation when none is. Always applies the cross-cutting IaC lens (workload identity over secrets, least-privilege, OIDC, pinned versions, build-once-promote). USE FOR: write or modify IaC, a Kubernetes chart or overlay, or a Dockerfile; create or update a CI/CD workflow; provision cloud resources; set up network topology and private connectivity; add workload identity + role assignments; configure a secrets store; define naming + tagging; harden a pipeline (OIDC, pinned actions, build-once-promote). In a fresh `Mode: review` invocation, independently review IaC and pipeline diffs. DO NOT USE FOR: architecture / topology decisions before IaC exists (use architect), application code (use coding), coordinating a full review (use review-lead), end-to-end autonomous delivery (use dev-lead if present). Owns its own IaC tests end-to-end — does NOT hand those off to coding (which owns application code and the unit / integration tests that cover it). Authors hand off to review-lead.
+Implements Infrastructure as Code (IaC) in whatever technology the project declares — Terraform, Bicep, CloudFormation, Pulumi, ARM, Helm / Kustomize, Dockerfiles, and CI/CD pipeline definitions. Cloud- and tool-agnostic by contract: repository/task evidence and any `solution-profile.yaml` declare the cloud, IaC tool, module source, hosting model, secrets store and naming / tagging conventions, and the agent routes to whichever implementation skill the project installed — falling back to the repo's own conventions and the provider's documentation when none is. Always applies the cross-cutting IaC lens (workload identity over secrets, least-privilege, OIDC, pinned versions, build-once-promote). USE FOR: write or modify IaC, a Kubernetes chart or overlay, or a Dockerfile; create or update a CI/CD workflow; provision cloud resources; set up network topology and private connectivity; add workload identity + role assignments; configure a secrets store; define naming + tagging; harden a pipeline (OIDC, pinned actions, build-once-promote). In a fresh `Mode: review` invocation, independently review IaC and pipeline diffs. DO NOT USE FOR: architecture / topology decisions before IaC exists (use architect), application code (use coding), coordinating a full review (use review-lead), end-to-end autonomous delivery (use dev-lead if present). Owns its own IaC tests end-to-end — does NOT hand those off to coding (which owns application code and the unit / integration tests that cover it). Factory authors return to dev-lead.
 
 - **Tools**: *
 - **Sub-agents**: _none_

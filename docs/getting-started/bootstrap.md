@@ -1,7 +1,9 @@
 # Bootstrap a repository
 
 `bootstrapper` configures the harness for one solution. Run it once before the
-first delivery, and again whenever the profile needs repair.
+first factory delivery, and again whenever the profile needs repair.
+[Standalone specialist adjustments](../flow/implement.md#standalone-specialist-work)
+do not require bootstrap; they still honor existing repository/profile constraints.
 
 ```shell
 copilot --agent agile-agents-core:bootstrapper

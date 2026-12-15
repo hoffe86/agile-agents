@@ -12,6 +12,7 @@ metadata:
 
 The current author owns implementation and its tests. Do not self-delegate or
 launch another testing pipeline; reviewers use guidance as reference only.
+Apply `read-repo-context`'s **Engagement contract** before authoring.
 The invoking `coding` author may fix production logic within scope; never weaken
 assertions to pass it.
 
@@ -19,9 +20,8 @@ assertions to pass it.
 
 - **Test behaviour, not implementation.** A test that breaks on a rename but not
   on a bug is a liability. Assert on observable outcomes and contracts.
-- **Fewest tests that would actually catch the bug.** Coverage of the *changed
-  behaviour* — happy path, the edge that bites, the negative path — beats a
-  percentage. Don't generate one test per method for the metric.
+- **Fewest tests that catch the bug.** Cover changed behaviour: happy path,
+  consequential edge and negative path, not one test per method for a percentage.
 - **Prefer real over mocked.** Mock only what you cannot control (network,
   clock, external service, randomness). Over-mocking tests the mock, not the
   code.
@@ -38,14 +38,13 @@ finding, not a fix.
 
 Treat a red test as evidence about production code until proven otherwise:
 
-- **The test is right and the code is wrong** → fix the code. Say so in the
-  hand-off: which behaviour was wrong, which test caught it.
+- **The test is right and the code is wrong** → fix the code; report the
+  behaviour and the test that caught it.
 - **The test is wrong** (asserts an implementation detail, encodes a stale
   contract, is non-deterministic) → fix the test, and **justify the change in the
   hand-off** naming what the old assertion claimed and why that claim was
   invalid.
-- **You can't tell** → stop and surface it. Don't pick whichever edit makes the
-  bar go green.
+- **You can't tell** → stop and surface it, not whichever edit makes the bar green.
 
 Never regenerate snapshots or fixtures wholesale without an explicit human ask —
 a regenerated snapshot asserts nothing about whether the new output is correct.
@@ -62,7 +61,8 @@ Without matching optional depth, use repo conventions and authoritative framewor
 documentation; do not assume any scaffolding skill is available or applicable. Report the
 fallback in the hand-off. All general testing rules still apply.
 Missing tooling is a reported gap, not permission to install dependencies.
-Run native repo commands for build, targeted tests, full suite, lint and format.
+Run native repo commands for applicable build, targeted tests, lint and format;
+full suite when required by the repository/factory or task/risk.
 Use existing coverage tooling; when absent, report **not measured**, never an
 invented percentage. Justify every existing-test change as required by §2.
 In `IMPLEMENTATION COMPLETE`, `Existing tests modified` names what the old
@@ -131,22 +131,21 @@ do not write provider pipeline recipes here.
   flag it explicitly in the hand-off — a type that is hard to test is usually a
   design signal worth reporting.
 - **One behaviour per test.** No conditionals or loops inside a test.
-- **No flakiness.** Unit tests isolate external I/O. Integration tests use
-  controlled, disposable resources, bounded waits and reliable cleanup; never
-  shared services or uncontrolled live network.
+- **No flakiness.** Isolate unit-test I/O. Integration tests may use controlled,
+  disposable resources and networks with isolation, bounded waits and reliable
+  cleanup; never shared services or uncontrolled live networks.
 - **Security in fixtures.** No real secrets, tokens, connection strings, or PII
   in test data (`compliance_security.secret_scanning_required`). Use ephemeral or
   generated values, or a sealed test vault.
-- **It must *be* green, not "should be" green.** Run the suite, lint and format
-  locally before handing off.
+- **Never predict green.** Run applicable checks; disclose failures and
+  unavailable verification. Factory retains its configured suite/gates.
 
 ## 6. When a test won't go green
 
 - **Tight feedback loop.** If a test still fails after a fix, try a **different
   approach** — don't repeat the same strategy. After 2–3 failed attempts, step
   back and rethink the root cause.
-- **Persist until resolved.** Don't hand back "mostly green" — finish it, or
-  stop explicitly and surface why.
+- **Persist until resolved.** Finish, or stop with the blocker; never "mostly green".
 - **Escalate rather than mutate.** If passing would require a production change
   that exceeds the task's scope — a new dependency, a contract change, a design
   decision — stop and report it instead of making the change quietly. Inside the
@@ -154,6 +153,6 @@ do not write provider pipeline recipes here.
 
 ## 7. Relationship to the automated gate
 
-After author verification, the orchestrator runs `test-bar-gate` over the combined
-diff (lint → typecheck → unit-test → smoke). Author tests must assert changed
+For factory work the orchestrator runs `test-bar-gate` after author verification
+over the combined diff (lint → typecheck → unit-test → smoke). Author tests assert changed
 behavior; neither check replaces the other.

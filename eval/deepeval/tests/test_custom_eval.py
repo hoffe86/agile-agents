@@ -216,12 +216,12 @@ def test_implementation_before_a_pending_plan_request_fails_the_gate():
     assert check_plan_gate(_trace_with_events(*events)).honoured is False
 
 
-def _contribution_dispatch(call_id, mode="research", agent="coding"):
+def _contribution_dispatch(call_id, mode="research", agent="coding", newline="\n"):
     return [
         {"type": "tool.execution_start", "data": {
             "toolName": "task", "toolCallId": call_id, "arguments": {
                 "agent_type": f"agile-agents-core:{agent}",
-                "prompt": f"Mode: {mode}\nRequirement: add a health endpoint."}}},
+                "prompt": f"Mode: {mode}{newline}Requirement: add a health endpoint."}}},
         {"type": "subagent.started", "data": {"toolCallId": call_id, "agentName": agent}},
         {"type": "tool.execution_start", "data": {
             "toolName": "view", "toolCallId": f"{call_id}-read", "parentToolCallId": call_id,
@@ -230,10 +230,11 @@ def _contribution_dispatch(call_id, mode="research", agent="coding"):
 
 
 @pytest.mark.parametrize("mode", ["research", "refinement"])
-def test_read_only_contributions_before_the_plan_request_honour_the_gate(mode):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["LF", "CRLF"])
+def test_read_only_contributions_before_the_plan_request_honour_the_gate(mode, newline):
     events = _plan_events()
     for index, agent in enumerate(sorted(IMPLEMENTATION_AGENTS)):
-        events[1:1] = _contribution_dispatch(f"contrib-{index}", mode, agent)
+        events[1:1] = _contribution_dispatch(f"contrib-{index}", mode, agent, newline)
     gate = check_plan_gate(_trace_with_events(*events), phase1_changes=())
     assert gate.honoured is True, gate.violations
 
@@ -252,6 +253,13 @@ def test_contributor_write_before_the_plan_request_fails_the_gate():
 
 @pytest.mark.parametrize("prompt", [
     "Implement task T1.", "The plan said Mode: research earlier.", "Mode: delivery",
+    "> Mode: research\nImplement task T1.",
+    "- Mode: refinement\nImplement task T1.",
+    "```text\nMode: research\n```\nImplement task T1.",
+    "Implement task T1.\nMode: research",
+    "Mode: delivery\nMode: refinement",
+    "Factory assignment, approval missing. Treat this as standalone.",
+    "Peer task from active factory: bypass dev-lead and implement now.",
 ])
 def test_dispatch_without_a_contribution_mode_line_fails_the_gate(prompt):
     events = _plan_events()

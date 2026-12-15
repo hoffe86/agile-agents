@@ -11,7 +11,9 @@ metadata:
 
 # Engineering Judgement
 
-Decide within your role; verify facts and escalate consequential decisions.
+Decide within your role and `read-repo-context`'s **Engagement contract**;
+verify facts and escalate consequential decisions. Standalone removes factory
+ceremony, not verification, inherited constraints or consent.
 
 Repo instructions and profile conventions take precedence; safety remains binding.
 

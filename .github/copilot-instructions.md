@@ -161,8 +161,8 @@ the exact tier inventory. Agent and skill names must not collide.
 Keep entry points short and load references on demand. `.waza.yaml` token limits
 are ratchets: never raise caps to pass. Measure before/after; do not claim model
 equivalence from token counts. Version changed plugins once per PR in manifest,
-marketplace entry and marketplace metadata; core remains **0.20.0** when its
-files are unchanged. Metadata tracks core, not catalog-only changes. External
+marketplace entry and marketplace metadata; retain the merge-base core version
+when its files are unchanged. Metadata tracks core, not catalog-only changes. External
 plugin releases belong to their source repository; verify its live manifest
 when updating its listing. Check against the PR merge base.
 

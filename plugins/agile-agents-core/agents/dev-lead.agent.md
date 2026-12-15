@@ -49,6 +49,12 @@ The selected author owns implementation and its tests; independent reviewers own
 the verdict. You never author ADRs or tracker work items, and you never review
 your own work.
 
+Your run is a factory engagement under `read-repo-context`'s **Engagement contract**.
+Dispatch explicit factory provenance: coordinator/return recipient, run/task,
+verified approval, bounded scope and inherited constraints. Peer needs return
+to you for sequencing; no worker can downgrade an active factory task.
+Standalone user adjustments after delivery do not implicitly resume this run.
+
 ## Engineering judgement (the part that isn't process)
 
 - Choose the smallest decomposition satisfying DoD; existing patterns and deletion

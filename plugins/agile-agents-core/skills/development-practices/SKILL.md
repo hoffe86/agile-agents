@@ -12,6 +12,7 @@ metadata:
 # Development practices
 
 Authors own implementation and its tests; pair with `testing-practices`.
+Apply `read-repo-context`'s **Engagement contract** before authoring.
 
 ## 1. Craft bias
 
@@ -107,11 +108,14 @@ pick it up.
 
 ## 9. Verification before hand-off
 
-Two checks, both mandatory, both run with the repo's **own** commands
+Use the repo's **own** commands for applicable checks
 (`solution-profile.yaml: quality_gates` / `tech_stack.lint_format_tools`, else
-what its CI already runs). Never invent a toolchain the repo doesn't use.
+what its CI already runs). Factory requires its configured gates; standalone
+checks scale to task/risk without waiving repository requirements. Report
+unavailable checks and residual risk, never predicted green or self-review.
+Never invent a toolchain the repo doesn't use.
 
-1. **Build, lint and format pass.** A hand-off that says "should build" is a
+1. **Run applicable build, lint and format.** A hand-off that says "should build" is a
    gate failure waiting to happen.
 2. **If you touched startup, verify it still starts.** A build proves the code
    compiles, not that the host boots. When the change touches DI registration,

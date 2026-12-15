@@ -22,13 +22,22 @@ profile selected for generation), repository instructions and the configured
 
 ## How to interact
 
+Implementation specialists also handle standalone user-requested adjustments,
+including after factory delivery, without mandatory profile setup or factory
+ceremony. They honor applicable repository/profile constraints, own relevant
+checks and disclose limitations. Bounded colleague hand-offs preserve the
+originating request, engagement, scope, consent and evidence; they add no
+authority. An active factory assignment cannot downgrade to standalone.
+Standalone author results may be concise; contribution and independent-review
+hand-offs retain their schemas and restrictions.
+
 `dev-lead` supervises Research → Plan → Implement → Review against prepared
 decisions. Plans need human approval; tracker tasks are conditional on the
 profile. After approval, `dev-lead` may author an approved application/IaC task
 and its tests directly or delegate it to the relevant specialist; data-science
 analysis remains delegated to `data-scientist`. Tasks are
 implemented sequentially and authors own their tests; reviewers are independent.
-Workers return these canonical hand-off blocks:
+Factory workers return these canonical hand-off blocks:
 
 - `IMPLEMENTATION COMPLETE` (coding — production code **and** the tests covering it)
 - `ANALYSIS COMPLETE` (data-scientist — an answer plus its evidence)
