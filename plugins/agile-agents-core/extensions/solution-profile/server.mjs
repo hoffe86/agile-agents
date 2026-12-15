@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
     PROFILE, MAX_BYTES, ProfileError, digest, describeFields, diffText,
     addApprovedModel, addPrimaryLanguage, addStringItems, addTemplateField, editField, editStringItems, removeOutOfTemplate, setCommand, loadProfile, saveProfile, validateProfile,
@@ -29,23 +30,61 @@ export async function createStore(root, workspace) {
     const preferencesFile = path.join(workspace, `solution-profile-ui-${digest(root).slice(0, 20)}.json`);
     const initial = await loadProfile(root);
     let state = { ...initial, version: 0 };
-    try {
-        const saved = JSON.parse(await fs.readFile(file, "utf8"));
-        if (saved.root !== root || typeof saved.text !== "string" ||
-            typeof saved.baseText !== "string" || typeof saved.revision !== "string" ||
-            typeof saved.exists !== "boolean" || !Number.isSafeInteger(saved.version) ||
-            Buffer.byteLength(saved.text) > MAX_BYTES)
-            throw new ProfileError("draft_invalid", `Invalid saved draft. Recover it from ${file} before reopening.`);
-        state = { ...state, ...saved, template: initial.template, suggestions: initial.suggestions };
-    } catch (error) {
-        if (error.code !== "ENOENT") throw error;
+    async function restore() {
+        try {
+            const saved = JSON.parse(await fs.readFile(file, "utf8"));
+            if (saved.root !== root || typeof saved.text !== "string" ||
+                typeof saved.baseText !== "string" || typeof saved.revision !== "string" ||
+                typeof saved.exists !== "boolean" || !Number.isSafeInteger(saved.version) || saved.version < 0 ||
+                Buffer.byteLength(saved.text) > MAX_BYTES)
+                throw new ProfileError("draft_invalid", `Invalid saved draft. Recover it from ${file} before reopening.`);
+            state = { ...state, ...saved, template: initial.template, suggestions: initial.suggestions };
+        } catch (error) {
+            if (error.code !== "ENOENT") throw error;
+        }
     }
+    await restore();
     let queue = Promise.resolve();
+    const lockFile = `${file}.lock`;
+    let locked = false;
+    let pendingPersistence = false;
+    async function withDraftLock(action) {
+        // A partial Save keeps ownership until its saved state is durable.
+        if (!locked) {
+            await fs.mkdir(workspace, { recursive: true, mode: 0o700 });
+            let handle;
+            try { handle = await fs.open(lockFile, "wx", 0o600); }
+            catch (error) {
+                if (error.code === "EEXIST")
+                    throw new ProfileError("draft_locked",
+                        `Another owner is updating this draft. Retry when it finishes. If an owner crashed, stop all owners and recover the draft and profile before removing ${lockFile}.`, 409);
+                throw error;
+            }
+            locked = true;
+            await handle.close();
+        }
+        try { return await action(); }
+        finally {
+            if (!pendingPersistence) {
+                await fs.unlink(lockFile);
+                locked = false;
+            }
+        }
+    }
     async function persist(next) {
         await fs.mkdir(workspace, { recursive: true, mode: 0o700 });
         const temporary = `${file}.tmp`;
-        await fs.writeFile(temporary, JSON.stringify({ ...next, root }), { mode: 0o600 });
-        await fs.rename(temporary, file);
+        const { template, suggestions, ...durable } = next;
+        await fs.writeFile(temporary, JSON.stringify({ ...durable, root }), { mode: 0o600 });
+        // Windows readers/scanners can briefly deny replacement. Keep the lock and
+        // retry only the atomic rename; never unlink the acknowledged destination.
+        for (let attempt = 0; ; attempt++) {
+            try { await fs.rename(temporary, file); break; }
+            catch (error) {
+                if (process.platform !== "win32" || error.code !== "EPERM" || attempt === 3) throw error;
+                await delay(10 * 2 ** attempt);
+            }
+        }
         state = next;
     }
     function summarize() {
@@ -98,7 +137,16 @@ export async function createStore(root, workspace) {
             return { text: disk.text, exists: disk.exists, revision: disk.revision, conflict: disk.revision !== state.revision };
         },
         mutate(operation, input) {
-            const task = queue.then(async () => {
+            const task = queue.then(() => withDraftLock(async () => {
+                // Never replace a saved-but-not-yet-durable state with the old durable draft.
+                if (pendingPersistence) {
+                    try { await persist(state); }
+                    catch {
+                        throw new ProfileError("draft_persistence_failed",
+                            "Profile saved, but draft storage is still unavailable. Restore storage and retry in this view.", 500);
+                    }
+                    pendingPersistence = false;
+                } else await restore();
                 if (!input || input.version !== state.version)
                     throw new ProfileError("draft_conflict", "Another panel updated this draft. Reload the view before editing.", 409);
                 let next = { ...state, version: state.version + 1 };
@@ -126,7 +174,9 @@ export async function createStore(root, workspace) {
                 catch (error) {
                     if (operation === "save") {
                         state = next;
-                        throw new ProfileError("draft_persistence_failed", "Profile saved, but draft storage failed. Reload from disk before further changes.", 500);
+                        pendingPersistence = true;
+                        throw new ProfileError("draft_persistence_failed",
+                            `Profile saved, but draft storage failed (${error.code ?? "unknown"}). Restore storage and retry in this view.`, 500);
                     }
                     throw error;
                 }
@@ -140,14 +190,15 @@ export async function createStore(root, workspace) {
                     try { await persist(next); }
                     catch (error) {
                         state = next;
+                        pendingPersistence = true;
                         throw new ProfileError("draft_persistence_failed",
-                            `Profile saved; AGENTS.md generation ${generation.status}, but draft storage failed (${error.code ?? "unknown"}). Reload the view.`, 500);
+                            `Profile saved; AGENTS.md generation ${generation.status}, but draft storage failed (${error.code ?? "unknown"}). Restore storage and retry in this view.`, 500);
                     }
                     if (generation.status === "failed")
                         throw new ProfileError("generation_failed", `Profile saved, but AGENTS.md was not regenerated: ${generation.message}`, 500);
                 }
                 return summarize();
-            });
+            }));
             queue = task.then(() => undefined, () => undefined);
             return task;
         },
@@ -230,7 +281,7 @@ export async function startServer(storeSource, { listModels } = {}) {
             } else throw new ProfileError("not_found", "Route not found.", 404);
         } catch (error) {
             json(error.status ?? 500, { error: error.code ?? "io_error",
-                state: ["generation_failed", "draft_persistence_failed"].includes(error.code) ? store.snapshot() : undefined,
+                state: ["draft_conflict", "generation_failed", "draft_persistence_failed"].includes(error.code) ? store.snapshot() : undefined,
                 message: error instanceof ProfileError ? error.message : `Operation failed (${error.code ?? "unexpected error"}). The draft was not discarded.` });
         }
     });

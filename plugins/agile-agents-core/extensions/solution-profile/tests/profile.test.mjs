@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { promisify } from "node:util";
+import { syncBuiltinESMExports } from "node:module";
+import { fileURLToPath } from "node:url";
 import {
     PROFILE, TEMPLATE, addApprovedModel, addPrimaryLanguage, addStringItems, addTemplateField, describeFields, digest, editField, editStringItems, loadProfile, parseProfile,
     removeOutOfTemplate, saveProfile, setCommand, validateProfile,
@@ -12,6 +17,8 @@ import { commands, normalizePreferences, unavailableReason } from "../commands.m
 import { fieldDescription } from "../field-help.mjs";
 
 const template = await fs.readFile(TEMPLATE, "utf8");
+const execute = promisify(execFile);
+const serverModule = new URL("../server.mjs", import.meta.url).href;
 const valid = `# owned comment
 identity:
   project_name: "example" # retain this
@@ -34,6 +41,21 @@ async function fixture(t, text = valid) {
     if (text !== null) await fs.writeFile(path.join(root, PROFILE), text);
     const workspace = path.join(root, "session");
     return { root, workspace };
+}
+
+function draftPath(root, workspace) {
+    return path.join(workspace, `solution-profile-draft-${digest(root).slice(0, 20)}.json`);
+}
+
+async function commandCanary(root) {
+    const marker = path.join(root, "NEVER_EXECUTE");
+    const script = path.join(root, "command-canary.mjs");
+    await fs.writeFile(script, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "executed");\n`);
+    const argv = [process.execPath, script];
+    await execute(argv[0], argv.slice(1));
+    assert.equal(await fs.readFile(marker, "utf8"), "executed", "the controlled canary must work");
+    await fs.unlink(marker);
+    return { marker, script, argv, command: `"${process.execPath}" "${script}"` };
 }
 
 test("editing a scalar preserves untouched bytes, comments, unknown keys and quoted off", () => {
@@ -170,6 +192,30 @@ test("custom field help preserves its comment without inventing a description", 
     const text = `${valid}custom_setting: value # Project-specific information.\n`;
     const field = describeFields(text, text, template, true).find(item => item.key === "custom_setting");
     assert.equal(field.hint, "Project-specific information.");
+});
+
+test("prototype-name unknown keys describe and round trip through state and durable drafts", async t => {
+    const text = `${valid}constructor: keep # unknown\ntoString: also keep\n__proto__: unchanged\n`;
+    const { root, workspace } = await fixture(t, text);
+    const fields = describeFields(text, text, template, true);
+    assert.equal(fields.find(field => field.key === "constructor").choices, undefined);
+    assert.equal(fields.find(field => field.key === "toString").choices, undefined);
+    assert.equal(fields.find(field => field.key === "__proto__").choices, undefined);
+    const store = await createStore(root, workspace);
+    const server = await startServer(store);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const headers = { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" };
+    const state = await fetch(`${url.origin}/api/state`, { headers });
+    assert.equal(state.status, 200);
+    assert.equal((await state.json()).text, text);
+    const response = await fetch(`${url.origin}/api/draft`, {
+        method: "POST", headers, body: JSON.stringify({ version: 0, text }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).text, text);
+    assert.equal((await createStore(root, workspace)).snapshot().text, text);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), text);
 });
 
 test("missing template fields include explanations and boolean options", () => {
@@ -537,6 +583,356 @@ test("session drafts survive provider reload, share a document identity and neve
         { code: "draft_conflict" });
 });
 
+test("independent owners refresh durable versions and reject stale edits without losing acknowledgement", async t => {
+    const { root, workspace } = await fixture(t);
+    const first = await createStore(root, workspace);
+    const second = await createStore(root, workspace);
+    const acknowledged = await first.mutate("edit", { version: 0, keys: ["identity", "project_name"], value: "first" });
+    await assert.rejects(second.mutate("edit", { version: 0, keys: ["identity", "project_name"], value: "stale" }),
+        { code: "draft_conflict" });
+    assert.equal(second.snapshot().text, acknowledged.text);
+    const next = await second.mutate("draft", { version: acknowledged.version, text: `${acknowledged.text}extra: keep\n` });
+    await assert.rejects(first.mutate("draft", { version: acknowledged.version, text: valid }), { code: "draft_conflict" });
+    assert.equal(first.snapshot().text, next.text);
+    const reopened = (await createStore(root, workspace)).snapshot();
+    assert.equal(reopened.text, next.text);
+    assert.equal(reopened.version, 2);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+});
+
+test("HTTP stale edits return the current durable draft rather than the rejected value", async t => {
+    const { root, workspace } = await fixture(t);
+    const first = await createStore(root, workspace);
+    const second = await createStore(root, workspace);
+    const current = await first.mutate("edit", { version: 0, keys: ["identity", "lifecycle_stage"], value: "pilot" });
+    const server = await startServer(second);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const response = await fetch(`${url.origin}/api/edit`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ version: 0, keys: ["identity", "lifecycle_stage"], value: "production" }),
+    });
+    assert.equal(response.status, 409);
+    const result = await response.json();
+    assert.equal(result.error, "draft_conflict");
+    assert.equal(result.state.text, current.text);
+    assert.equal(result.state.version, current.version);
+    assert.equal(result.state.fields.find(field => field.key === "identity.lifecycle_stage").value, "pilot");
+    assert.equal((await createStore(root, workspace)).snapshot().text, current.text);
+});
+
+test("a second owner cannot interleave a write while the first draft is not yet published", { timeout: 10_000 }, async t => {
+    const { root, workspace } = await fixture(t);
+    const first = await createStore(root, workspace);
+    const second = await createStore(root, workspace);
+    const file = draftPath(root, workspace);
+    let writing, release;
+    const started = new Promise(resolve => { writing = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    const rename = fs.rename;
+    const hook = t.mock.method(fs.default, "rename", async (source, target) => {
+        if (target === file) { writing(); await gate; }
+        return rename(source, target);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { release(); hook.mock.restore(); syncBuiltinESMExports(); });
+    const mutation = first.mutate("edit", { version: 0, keys: ["identity", "project_name"], value: "first" });
+    await started;
+    await assert.rejects(second.mutate("edit", { version: 0, keys: ["identity", "project_name"], value: "second" }),
+        { code: "draft_locked" });
+    release();
+    const acknowledged = await mutation;
+    assert.equal(acknowledged.version, 1);
+    assert.equal((await createStore(root, workspace)).snapshot().text, acknowledged.text);
+    await assert.rejects(second.mutate("draft", { version: 0, text: valid }), { code: "draft_conflict" });
+    assert.equal(second.snapshot().text, acknowledged.text);
+});
+
+test("independent processes cannot both acknowledge the same draft version", { timeout: 10_000 }, async t => {
+    const { root, workspace } = await fixture(t);
+    const script = `
+        import { createStore } from ${JSON.stringify(serverModule)};
+        const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
+        process.send("ready");
+        process.once("message", async value => {
+            try { process.send({ state: await store.mutate("edit", { version: 0, keys: ["identity", "project_name"], value }) }); }
+            catch (error) { process.send({ error: error.code }); }
+            process.disconnect();
+        });`;
+    const options = { stdio: ["ignore", "pipe", "pipe", "ipc"] };
+    const first = spawn(process.execPath, ["--input-type=module", "--eval", script], options);
+    const second = spawn(process.execPath, ["--input-type=module", "--eval", script], options);
+    t.after(() => { first.kill(); second.kill(); });
+    const firstExit = once(first, "exit");
+    const secondExit = once(second, "exit");
+    await Promise.all([once(first, "message"), once(second, "message")]);
+    const firstResult = once(first, "message");
+    const secondResult = once(second, "message");
+    first.send("first");
+    second.send("second");
+    const results = (await Promise.all([firstResult, secondResult])).map(([result]) => result);
+    assert.equal(results.filter(result => result.state).length, 1);
+    assert.ok(["draft_locked", "draft_conflict"].includes(results.find(result => result.error).error));
+    assert.deepEqual(await firstExit, [0, null]);
+    assert.deepEqual(await secondExit, [0, null]);
+    const winner = results.find(result => result.state).state;
+    const reopened = (await createStore(root, workspace)).snapshot();
+    assert.equal(reopened.text, winner.text);
+    assert.equal(reopened.version, winner.version);
+});
+
+test("an existing draft lock is never stolen and reports explicit crash recovery requirements", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    await fs.mkdir(workspace, { recursive: true });
+    const lock = `${draftPath(root, workspace)}.lock`;
+    await fs.writeFile(lock, "active or abandoned owner");
+    await fs.utimes(lock, new Date(0), new Date(0));
+    await assert.rejects(store.mutate("draft", { version: 0, text: valid }),
+        error => error.code === "draft_locked" && /stop all owners.*before removing/.test(error.message));
+    assert.equal(await fs.readFile(lock, "utf8"), "active or abandoned owner");
+    assert.equal(store.snapshot().version, 0);
+    await fs.unlink(lock);
+    assert.equal((await store.mutate("draft", { version: 0, text: valid })).version, 1);
+});
+
+test("failed draft persistence retains acknowledged bytes and version and permits retry", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const before = await store.mutate("draft", { version: 0, text: `${valid}extra: durable\n` });
+    const file = draftPath(root, workspace);
+    const durable = await fs.readFile(file, "utf8");
+    await fs.mkdir(`${file}.tmp`);
+    await assert.rejects(store.mutate("draft", { version: before.version, text: `${valid}extra: rejected\n` }));
+    assert.deepEqual(store.snapshot(), before);
+    assert.equal(await fs.readFile(file, "utf8"), durable);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+    assert.equal((await createStore(root, workspace)).snapshot().text, before.text);
+    await fs.rmdir(`${file}.tmp`);
+    const retried = await store.mutate("draft", { version: before.version, text: `${valid}extra: retried\n` });
+    assert.equal(retried.version, before.version + 1);
+    assert.equal((await createStore(root, workspace)).snapshot().text, retried.text);
+});
+
+test("Windows retries only the contended draft rename while retaining exclusive ownership and acknowledged bytes",
+    { skip: process.platform !== "win32" }, async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const before = await store.mutate("draft", { version: 0, text: valid });
+    const otherOwner = await createStore(root, workspace);
+    const file = draftPath(root, workspace);
+    const durable = await fs.readFile(file, "utf8");
+    const rename = fs.rename;
+    let attempts = 0;
+    const writes = t.mock.method(fs.default, "writeFile");
+    const unlinks = t.mock.method(fs.default, "unlink");
+    const hook = t.mock.method(fs.default, "rename", async (source, target) => {
+        assert.equal(source, `${file}.tmp`);
+        assert.equal(target, file);
+        attempts++;
+        if (attempts === 1) {
+            assert.deepEqual(store.snapshot(), before);
+            assert.equal(await fs.readFile(file, "utf8"), durable);
+            assert.equal((await fs.stat(`${file}.lock`)).isFile(), true);
+            await assert.rejects(otherOwner.mutate("draft", { version: before.version, text: `${valid}extra: rejected\n` }),
+                { code: "draft_locked" });
+        }
+        if (attempts <= 2)
+            throw Object.assign(new Error("controlled Windows replacement contention"),
+                { code: "EPERM", syscall: "rename", path: source, dest: target });
+        return rename(source, target);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+        hook.mock.restore(); writes.mock.restore(); unlinks.mock.restore(); syncBuiltinESMExports();
+    });
+    const after = await store.mutate("draft", { version: before.version, text: `${valid}extra: acknowledged\n` });
+    assert.equal(attempts, 3);
+    assert.equal(writes.mock.callCount(), 1, "retry the rename, not the staging-file write");
+    assert.deepEqual(unlinks.mock.calls.map(call => call.arguments[0]), [`${file}.lock`],
+        "never delete the acknowledged destination to work around contention");
+    assert.equal(after.version, before.version + 1);
+    assert.equal((await createStore(root, workspace)).snapshot().text, after.text);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+});
+
+test("non-contention draft rename failures surface immediately without replacing acknowledged state", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const before = await store.mutate("draft", { version: 0, text: valid });
+    const file = draftPath(root, workspace);
+    const durable = await fs.readFile(file, "utf8");
+    const failure = Object.assign(new Error("controlled permanent I/O failure"),
+        { code: "EIO", syscall: "rename", path: `${file}.tmp`, dest: file });
+    const hook = t.mock.method(fs.default, "rename", async (source, target) => {
+        assert.equal(source, `${file}.tmp`);
+        assert.equal(target, file);
+        throw failure;
+    });
+    syncBuiltinESMExports();
+    t.after(() => { hook.mock.restore(); syncBuiltinESMExports(); });
+    await assert.rejects(store.mutate("draft", { version: before.version, text: `${valid}extra: rejected\n` }),
+        error => error === failure);
+    assert.equal(hook.mock.callCount(), 1);
+    assert.deepEqual(store.snapshot(), before);
+    assert.equal(await fs.readFile(file, "utf8"), durable);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+    await assert.rejects(fs.stat(`${file}.lock`), { code: "ENOENT" });
+});
+
+test("Windows permanent replacement contention exhausts four attempts and reports the partial Save for recovery",
+    { skip: process.platform !== "win32" }, async t => {
+    const { root, workspace } = await fixture(t);
+    const owned = "# Team instructions\n";
+    await fs.writeFile(path.join(root, "TEAM.md"), owned);
+    await fs.symlink(path.join(root, "TEAM.md"), path.join(root, "AGENTS.md"));
+    const store = await createStore(root, workspace);
+    const draft = await store.mutate("edit", { version: 0, keys: ["identity", "project_name"], value: "kept" });
+    const file = draftPath(root, workspace);
+    const rename = fs.rename;
+    let attempts = 0, obstruct = true;
+    const hook = t.mock.method(fs.default, "rename", async (source, target) => {
+        if (target === file && obstruct && JSON.parse(await fs.readFile(source, "utf8")).generation?.status === "failed") {
+            attempts++;
+            throw Object.assign(new Error("controlled permanent Windows replacement denial"),
+                { code: "EPERM", syscall: "rename", path: source, dest: target });
+        }
+        return rename(source, target);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { hook.mock.restore(); syncBuiltinESMExports(); });
+    const server = await startServer(store);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const response = await fetch(`${url.origin}/api/save`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ version: draft.version, reviewedHash: draft.hash }),
+    });
+    assert.equal(response.status, 500);
+    const result = await response.json();
+    assert.equal(attempts, 4, "one rename attempt plus three bounded retries");
+    assert.equal(result.error, "draft_persistence_failed");
+    assert.match(result.message, /generation failed, but draft storage failed \(EPERM\)/);
+    assert.equal(result.state.version, draft.version + 1);
+    assert.equal(result.state.dirty, false);
+    assert.equal(result.state.generation.status, "failed");
+    assert.deepEqual(JSON.parse(JSON.stringify(store.snapshot())), result.state);
+    const durable = JSON.parse(await fs.readFile(file, "utf8"));
+    assert.equal(durable.text, draft.text);
+    assert.equal(durable.version, result.state.version);
+    assert.equal(durable.generation.status, "pending");
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), draft.text);
+    assert.equal(await fs.readFile(path.join(root, "TEAM.md"), "utf8"), owned);
+    const reopened = await createStore(root, workspace);
+    await assert.rejects(reopened.mutate("draft", { version: durable.version, text: valid }), { code: "draft_locked" });
+    obstruct = false;
+    await fs.unlink(path.join(root, "AGENTS.md"));
+    const recovered = await store.mutate("save", { version: result.state.version, reviewedHash: draft.hash });
+    assert.equal(recovered.generation.status, "updated");
+    assert.equal((await createStore(root, workspace)).snapshot().version, recovered.version);
+    await assert.rejects(fs.stat(`${file}.lock`), { code: "ENOENT" });
+});
+
+test("HTTP partial Save retains saved state and exclusive ownership until draft persistence can retry", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const draft = await store.mutate("edit", { version: 0, keys: ["identity", "project_name"], value: "saved" });
+    const file = draftPath(root, workspace);
+    const durable = await fs.readFile(file, "utf8");
+    await fs.mkdir(`${file}.tmp`);
+    const server = await startServer(store);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const headers = { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" };
+    const response = await fetch(`${url.origin}/api/save`, {
+        method: "POST", headers, body: JSON.stringify({ version: draft.version, reviewedHash: draft.hash }),
+    });
+    assert.equal(response.status, 500);
+    const result = await response.json();
+    assert.equal(result.error, "draft_persistence_failed");
+    assert.match(result.message, /Profile saved/);
+    assert.equal(result.state.text, draft.text);
+    assert.equal(result.state.version, draft.version + 1);
+    assert.equal(result.state.dirty, false);
+    assert.equal(result.state.revision, digest(draft.text));
+    assert.equal(result.state.generation.status, "pending");
+    assert.deepEqual(JSON.parse(JSON.stringify(store.snapshot())), result.state);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), draft.text);
+    assert.equal(await fs.readFile(path.join(root, result.state.backup), "utf8"), valid);
+    assert.equal(await fs.readFile(file, "utf8"), durable);
+    const otherOwner = await createStore(root, workspace);
+    assert.equal(otherOwner.snapshot().version, draft.version);
+    await assert.rejects(otherOwner.mutate("draft", { version: draft.version, text: valid }), { code: "draft_locked" });
+    await assert.rejects(store.mutate("save", { version: result.state.version, reviewedHash: draft.hash }),
+        { code: "draft_persistence_failed" });
+    assert.deepEqual(JSON.parse(JSON.stringify(store.snapshot())), result.state);
+    await fs.rmdir(`${file}.tmp`);
+    const retry = await fetch(`${url.origin}/api/save`, {
+        method: "POST", headers, body: JSON.stringify({ version: result.state.version, reviewedHash: draft.hash }),
+    });
+    assert.equal(retry.status, 200);
+    const saved = await retry.json();
+    assert.equal(saved.generation.status, "updated");
+    assert.equal(saved.version, result.state.version + 1);
+    assert.equal(saved.dirty, false);
+    assert.equal((await createStore(root, workspace)).snapshot().version, saved.version);
+    await assert.rejects(otherOwner.mutate("draft", { version: draft.version, text: valid }), { code: "draft_conflict" });
+    await assert.rejects(fs.stat(`${file}.lock`), { code: "ENOENT" });
+});
+
+test("HTTP Save reports completed generation when its final draft persistence fails and recovers on retry", async t => {
+    const { root, workspace } = await fixture(t);
+    const store = await createStore(root, workspace);
+    const draft = await store.mutate("edit", { version: 0, keys: ["identity", "project_name"], value: "generated" });
+    const file = draftPath(root, workspace);
+    const rename = fs.rename;
+    let obstruct = true;
+    const hook = t.mock.method(fs.default, "rename", async (source, target) => {
+        await rename(source, target);
+        if (target === file && obstruct) {
+            obstruct = false;
+            await fs.mkdir(`${file}.tmp`);
+        }
+    });
+    syncBuiltinESMExports();
+    t.after(() => { hook.mock.restore(); syncBuiltinESMExports(); });
+    const server = await startServer(store);
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const headers = { authorization: `Bearer ${url.hash.slice(1)}`, "Content-Type": "application/json" };
+    const response = await fetch(`${url.origin}/api/save`, {
+        method: "POST", headers, body: JSON.stringify({ version: draft.version, reviewedHash: draft.hash }),
+    });
+    assert.equal(response.status, 500);
+    const result = await response.json();
+    assert.equal(result.error, "draft_persistence_failed");
+    assert.match(result.message, /Profile saved; AGENTS.md generation updated/);
+    assert.equal(result.state.dirty, false);
+    assert.equal(result.state.version, draft.version + 1);
+    assert.equal(result.state.text, draft.text);
+    assert.equal(result.state.generation.status, "updated");
+    assert.deepEqual(JSON.parse(JSON.stringify(store.snapshot())), result.state);
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), draft.text);
+    assert.match(await fs.readFile(path.join(root, "AGENTS.md"), "utf8"), /# AGENTS.md — generated/);
+    const durable = JSON.parse(await fs.readFile(file, "utf8"));
+    assert.equal(durable.text, draft.text);
+    assert.equal(durable.baseText, draft.text);
+    assert.equal(durable.version, result.state.version);
+    assert.equal(durable.generation.status, "pending");
+    const reopened = await createStore(root, workspace);
+    assert.equal(reopened.snapshot().text, draft.text);
+    await assert.rejects(reopened.mutate("draft", { version: durable.version, text: valid }), { code: "draft_locked" });
+    await fs.rmdir(`${file}.tmp`);
+    const retry = await store.mutate("save", { version: result.state.version, reviewedHash: draft.hash });
+    assert.equal(retry.generation.status, "updated");
+    assert.equal(retry.dirty, false);
+    assert.equal(retry.version, result.state.version + 1);
+    assert.equal((await createStore(root, workspace)).snapshot().generation.status, "updated");
+    await assert.rejects(fs.stat(`${file}.lock`), { code: "ENOENT" });
+});
+
 test("restored drafts use the current template and suggestions without changing saved bytes", async t => {
     const profileText = `${valid}engagement_context:\n  old_field: "keep me" # preserve these bytes\n`;
     const savedBaseText = profileText.replace('"example"', '"older base"');
@@ -597,6 +993,10 @@ test("restored drafts use the current template and suggestions without changing 
     const unchanged = await store.mutate("draft", { version: 6, text: profileText });
     assert.equal(unchanged.version, 7);
     assert.equal(unchanged.text, profileText);
+    const compact = JSON.parse(await fs.readFile(draftFile, "utf8"));
+    assert.equal(Object.hasOwn(compact, "template"), false);
+    assert.equal(Object.hasOwn(compact, "suggestions"), false);
+    assert.equal((await createStore(root, workspace)).snapshot().text, profileText);
 });
 
 test("explicit save requires exact preview and retains the prior file for recovery", async t => {
@@ -637,15 +1037,120 @@ test("generation failure preserves hand-maintained instructions and supports ret
 
 test("regeneration replaces only generated files and retains their prior content", async t => {
     const { root, workspace } = await fixture(t);
+    const canary = await commandCanary(root);
     const before = "<!-- GENERATED-BY: scripts/generate-agents-md.ps1 -->\n# Old generated file\n";
     await fs.writeFile(path.join(root, "AGENTS.md"), before);
     const store = await createStore(root, workspace);
     const draft = await store.mutate("draft", { version: 0,
-        text: valid + 'testing:\n  smoke:\n    command: "touch NEVER_EXECUTE"\n' });
+        text: valid + `testing:\n  smoke:\n    command: ${JSON.stringify(canary.argv)}\n` });
     const result = await store.mutate("save", { version: draft.version, reviewedHash: draft.hash });
     assert.equal(result.generation.status, "updated");
     assert.equal(await fs.readFile(path.join(root, result.generation.backup), "utf8"), before);
-    await assert.rejects(fs.stat(path.join(root, "NEVER_EXECUTE")), { code: "ENOENT" });
+    await assert.rejects(fs.stat(canary.marker), { code: "ENOENT" });
+});
+
+test("Save starts only the bundled generator from a private directory with checkout PATH entries removed", async t => {
+    const { root, workspace } = await fixture(t);
+    const canary = await commandCanary(root);
+    const script = `
+        import childProcess from "node:child_process";
+        import { syncBuiltinESMExports } from "node:module";
+        const execute = childProcess.execFile;
+        const calls = [];
+        childProcess.execFile = function(command, args, options, callback) {
+            calls.push({ command, args, cwd: options.cwd, searchPath: options.env.PATH,
+                timeout: options.timeout, bashEnv: options.env.BASH_ENV, env: options.env.ENV });
+            return execute(command, args, options, callback);
+        };
+        syncBuiltinESMExports();
+        const { createStore } = await import(${JSON.stringify(serverModule)});
+        const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
+        const draft = await store.mutate("draft", { version: 0, text: ${JSON.stringify(valid + `testing:\n  smoke:\n    command: ${JSON.stringify(canary.argv)}\n`)} });
+        const result = await store.mutate("save", { version: draft.version, reviewedHash: draft.hash });
+        console.log(JSON.stringify({ calls, generation: result.generation }));`;
+    const { stdout } = await execute(process.execPath, ["--input-type=module", "--eval", script], {
+        cwd: root, env: { ...process.env, PATH: `${root}${path.delimiter}.${path.delimiter}${process.env.PATH}` },
+        timeout: 45_000,
+    });
+    const result = JSON.parse(stdout);
+    assert.equal(result.generation.status, "updated");
+    assert.equal(result.calls.length, 1, "profile commands must not cross the process boundary");
+    const [call] = result.calls;
+    assert.ok(path.isAbsolute(call.command));
+    assert.notEqual(path.dirname(call.command), root);
+    assert.notEqual(call.cwd, root);
+    assert.match(path.basename(call.cwd), /^profile-generation-/);
+    assert.equal(call.searchPath.split(path.delimiter).includes(root), false);
+    assert.equal(call.searchPath.split(path.delimiter).includes("."), false);
+    assert.equal(call.timeout, 30_000);
+    assert.equal(call.bashEnv, "");
+    assert.equal(call.env, "");
+    const generator = process.platform === "win32" ? "generate-agents-md.ps1" : "generate-agents-md.sh";
+    assert.ok(call.args.includes(fileURLToPath(new URL(`../../../skills/solution-profile-interview/scripts/${generator}`, import.meta.url))));
+    assert.ok(call.args.includes(root));
+    assert.ok(call.args.includes(path.join(call.cwd, "profile.json")));
+    assert.ok(call.args.includes(path.join(call.cwd, "AGENTS.md")));
+    await assert.rejects(fs.stat(canary.marker), { code: "ENOENT" });
+});
+
+test("Windows generator ignores checkout-supplied pwsh.exe in cwd and PATH", { skip: process.platform !== "win32" }, async t => {
+    const { root, workspace } = await fixture(t);
+    const canary = await commandCanary(root);
+    const shadow = path.join(root, "pwsh.exe");
+    await fs.copyFile(process.execPath, shadow);
+    await execute(shadow, [canary.script], { cwd: root });
+    assert.equal(await fs.readFile(canary.marker, "utf8"), "executed");
+    await fs.unlink(canary.marker);
+    const script = `
+        import { createStore } from ${JSON.stringify(serverModule)};
+        const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
+        const result = await store.mutate("save", { version: 0, reviewedHash: store.snapshot().hash });
+        console.log(JSON.stringify(result.generation));`;
+    const { stdout } = await execute(process.execPath, ["--input-type=module", "--eval", script], {
+        cwd: root, env: { ...process.env, PATH: `${root};${process.env.PATH}` }, timeout: 45_000,
+    });
+    assert.equal(JSON.parse(stdout).status, "updated");
+    await assert.rejects(fs.stat(canary.marker), { code: "ENOENT" });
+});
+
+test("generation fails closed when PATH offers no interpreter outside the checkout", async t => {
+    const { root, workspace } = await fixture(t);
+    await fs.writeFile(path.join(root, process.platform === "win32" ? "pwsh.exe" : "bash"), "not a trusted interpreter");
+    const script = `
+        import { createStore } from ${JSON.stringify(serverModule)};
+        const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
+        try { await store.mutate("save", { version: 0, reviewedHash: store.snapshot().hash }); }
+        catch (error) { console.log(JSON.stringify({ error: error.code, message: error.message, state: store.snapshot() })); }`;
+    const { stdout } = await execute(process.execPath, ["--input-type=module", "--eval", script], {
+        cwd: root, env: { ...process.env, PATH: root }, timeout: 10_000,
+    });
+    const result = JSON.parse(stdout);
+    assert.equal(result.error, "generation_failed");
+    assert.match(result.message, /No generator interpreter is available outside the consumer checkout/);
+    assert.equal(result.state.dirty, false);
+    assert.equal(result.state.generation.status, "failed");
+    assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
+    await assert.rejects(fs.stat(path.join(root, "AGENTS.md")), { code: "ENOENT" });
+});
+
+test("Unix bundled Python helpers ignore checkout json.py and PYTHONPATH", { skip: process.platform === "win32" }, async t => {
+    const { root, workspace } = await fixture(t);
+    const marker = path.join(root, "PYTHON_MODULE_EXECUTED");
+    await fs.writeFile(path.join(root, "json.py"),
+        `from pathlib import Path\nPath(${JSON.stringify(marker)}).write_text("executed")\nraise RuntimeError("controlled module canary")\n`);
+    const env = { ...process.env, PYTHONPATH: root };
+    await assert.rejects(execute("python3", ["-c", "import json"], { cwd: root, env }),
+        error => error.stderr.includes("controlled module canary"));
+    assert.equal(await fs.readFile(marker, "utf8"), "executed");
+    await fs.unlink(marker);
+    const script = `
+        import { createStore } from ${JSON.stringify(serverModule)};
+        const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
+        const result = await store.mutate("save", { version: 0, reviewedHash: store.snapshot().hash });
+        console.log(JSON.stringify(result.generation));`;
+    const { stdout } = await execute(process.execPath, ["--input-type=module", "--eval", script], { cwd: root, env, timeout: 45_000 });
+    assert.equal(JSON.parse(stdout).status, "updated");
+    await assert.rejects(fs.stat(marker), { code: "ENOENT" });
 });
 
 test("external edits block saving and preserve both disk and draft", async t => {
@@ -693,6 +1198,7 @@ test("a linked configuration directory cannot redirect profile creation or savin
 
 test("HTTP API requires a capability, rejects foreign origins and never executes command strings", async t => {
     const { root, workspace } = await fixture(t);
+    const canary = await commandCanary(root);
     const store = await createStore(root, workspace);
     const server = await startServer(store);
     t.after(() => server.close());
@@ -705,10 +1211,10 @@ test("HTTP API requires a capability, rejects foreign origins and never executes
     assert.equal(foreign.status, 403);
     const response = await fetch(`${url.origin}/api/draft`, {
         method: "POST", headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ version: 0, text: valid + 'testing:\n  smoke:\n    command: "touch NEVER_EXECUTE"\n' }),
+        body: JSON.stringify({ version: 0, text: valid + `testing:\n  smoke:\n    command: ${JSON.stringify(canary.command)}\n` }),
     });
     assert.equal(response.status, 200);
-    await assert.rejects(fs.stat(path.join(root, "NEVER_EXECUTE")), { code: "ENOENT" });
+    await assert.rejects(fs.stat(canary.marker), { code: "ENOENT" });
     assert.equal(await fs.readFile(path.join(root, PROFILE), "utf8"), valid);
 });
 
@@ -729,7 +1235,7 @@ test("HTTP save failure reports the saved profile state without overwriting link
     });
     assert.equal(response.status, 500);
     const result = await response.json();
-    assert.equal(result.error, "generation_failed");
+    assert.equal(result.error, "generation_failed", result.message);
     assert.equal(result.state.dirty, false);
     assert.equal(result.state.generation.status, "failed");
     assert.match(result.message, /Profile saved/);
@@ -784,6 +1290,7 @@ test("invalid saved pins surface an error rather than silently resetting prefere
 
 test("preference API keeps capability, origin, content type and action allowlist protections", async t => {
     const { root, workspace } = await fixture(t);
+    const canary = await commandCanary(root);
     const store = await createStore(root, workspace);
     const server = await startServer(store);
     t.after(() => server.close());
@@ -799,7 +1306,7 @@ test("preference API keeps capability, origin, content type and action allowlist
         method: "POST", headers: { ...headers, "Content-Type": "text/plain" }, body: "{}",
     })).status, 415);
     assert.equal((await fetch(endpoint, {
-        method: "POST", headers, body: JSON.stringify({ pinned: ["touch NEVER_EXECUTE"] }),
+        method: "POST", headers, body: JSON.stringify({ pinned: [canary.command] }),
     })).status, 400);
     const response = await fetch(endpoint, {
         method: "POST", headers, body: JSON.stringify({ pinned: ["yaml", "yaml"] }),
@@ -807,7 +1314,7 @@ test("preference API keeps capability, origin, content type and action allowlist
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { pinned: ["yaml"] });
     assert.deepEqual(await (await fetch(endpoint, { headers })).json(), { pinned: ["yaml"] });
-    await assert.rejects(fs.stat(path.join(root, "NEVER_EXECUTE")), { code: "ENOENT" });
+    await assert.rejects(fs.stat(canary.marker), { code: "ENOENT" });
     assert.equal(store.snapshot().version, 0);
 });
 

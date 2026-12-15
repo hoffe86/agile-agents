@@ -227,18 +227,19 @@ export function describeFields(text, baseText, template, exists, suggestions = {
         const original = base.getIn(keys, true);
         const hint = model.getIn(keys, true);
         const kind = isSeq(node) || isMap(node) ? "yaml" : value === null ? "nullable" : typeof value;
-        const fixedChoices = SELECT_CHOICES[key];
+        const fixedChoices = Object.hasOwn(SELECT_CHOICES, key) ? SELECT_CHOICES[key] : undefined;
         const choices = fixedChoices && typeof value === "string" && value && !fixedChoices.includes(value)
             ? [...fixedChoices, value] : fixedChoices;
         let origin = empty(value) ? "Unknown" : exists && original ? "Existing profile" : "Template default";
         if (JSON.stringify(value) !== JSON.stringify(plain(original))) origin = "Edited";
         return {
             keys, key, kind, value: kind === "yaml" ? fragment(text, node) : value,
-            origin, required: REQUIRED.includes(key), choices: ENUMS[key] ?? SUGGESTED_CHOICES[key] ?? choices,
+            origin, required: REQUIRED.includes(key), choices: Object.hasOwn(ENUMS, key) ? ENUMS[key]
+                : Object.hasOwn(SUGGESTED_CHOICES, key) ? SUGGESTED_CHOICES[key] : choices,
             allowCustom: Object.hasOwn(SUGGESTED_CHOICES, key),
             outOfTemplate: !!outOfTemplateRoot(model, keys),
             hint: fieldHint(key, hint?.comment?.trim() || node?.comment?.trim() || "", value),
-            suggestion: suggestions[key],
+            suggestion: Object.hasOwn(suggestions, key) ? suggestions[key] : undefined,
             ...((key === "tech_stack.primary_languages" && isSeq(node)) ||
                 (key === "ai_copilot.approved_models" && (isSeq(node) || value === null)) ||
                 (isSeq(node) && value.every(item => typeof item === "string")) ? { items: value ?? [] } : {}),

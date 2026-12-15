@@ -73,6 +73,9 @@ function saveState() {
     document.querySelectorAll("fluent-button, fluent-text-input, fluent-textarea, fluent-checkbox, input, select").forEach(node => {
         node.disabled = !state || busy || node.dataset.missing === "true";
     });
+    document.querySelectorAll("[role=tab]").forEach(node => {
+        node.tabIndex = node.getAttribute("aria-selected") === "true" ? 0 : -1;
+    });
     yamlEditor?.updateOptions({ readOnly: !state || busy });
     document.querySelectorAll("[data-action]").forEach(node => {
         const reason = unavailableReason(node.dataset.action, commandContext());
@@ -111,6 +114,10 @@ async function act(operation, data = {}) {
         return false;
     }
     busy = true;
+    // Let native Tab navigation finish before disabling or replacing fields.
+    if (operation === "edit") await new Promise(resolve => setTimeout(resolve, 0));
+    const focused = document.activeElement;
+    const focusId = focused && $("fields").contains(focused) ? focused.id : null;
     if (operation !== "save") { reviewedHash = null; $("reviewed").checked = false; }
     $("error").hidden = true;
     saveState();
@@ -119,6 +126,7 @@ async function act(operation, data = {}) {
         if (next.hash !== state.hash) reviewedHash = null;
         state = next;
         yamlChanged = false;
+        if (operation === "edit") pendingChoices.delete(data.keys.join("."));
         render();
         $("message").textContent = operation === "save"
             ? `Profile saved and AGENTS.md regenerated.${state.backup ? ` Previous profile retained at ${state.backup}.` : ""}${state.generation?.backup ? ` Previous AGENTS.md retained at ${state.generation.backup}.` : ""}`
@@ -134,6 +142,10 @@ async function act(operation, data = {}) {
     finally {
         busy = false;
         saveState();
+        if (focusId && (document.activeElement === document.body || !document.activeElement?.isConnected)) {
+            const control = $(focusId);
+            if (control?.isConnected && !control.disabled) control.focus();
+        }
     }
 }
 
@@ -649,14 +661,7 @@ function fieldControl(field) {
                 $("reviewed").checked = false;
                 saveState();
             },
-            onChange: async value => {
-                const updated = await act("edit", { keys: field.keys, value });
-                if (updated) pendingChoices.delete(field.key);
-                if (pendingChoices.has(field.key) || updated) {
-                    renderFields();
-                    saveState();
-                }
-            },
+            onChange: value => act("edit", { keys: field.keys, value }),
         });
         control = customChoice.select;
     } else if (field.choices || field.kind === "boolean") {
@@ -710,6 +715,7 @@ function fieldControl(field) {
     hint.id = `${id}-hint`;
     hint.setAttribute("role", "tooltip");
     const help = createControl(document, "button");
+    help.id = `${id}-help`;
     help.type = "button";
     help.className = "help-button";
     help.dataset.help = field.key;
@@ -726,6 +732,7 @@ function fieldControl(field) {
         errorTip.id = `${id}-error`;
         errorTip.setAttribute("role", "tooltip");
         const errorButton = createControl(document, "button");
+        errorButton.id = `${id}-error-button`;
         errorButton.type = "button";
         errorButton.className = "help-button error-button";
         errorButton.dataset.error = field.key;
@@ -739,6 +746,7 @@ function fieldControl(field) {
         head.append(errorButton, errorTip);
     }
     const status = element("span", field.origin, "badge status-badge");
+    status.id = `${id}-origin`;
     const statusTip = element("span", STATUS_DESCRIPTIONS[field.origin], "help-tip status-tip");
     status.tabIndex = 0;
     statusTip.id = `${id}-status`;
@@ -1216,6 +1224,8 @@ new ResizeObserver(([entry]) => {
 }).observe(document.querySelector(".toolbar-shell"));
 window.addEventListener("beforeunload", e => { if (yamlChanged || pendingChoices.size) { e.preventDefault(); e.returnValue = ""; } });
 saveState();
+// Fluent's first connection frame initializes the static textarea value.
+await new Promise(requestAnimationFrame);
 try { state = await request("state"); render(); }
 catch (e) { error(e.message); $("summary").textContent = "Could not load profile."; }
 try { pinned = (await request("preferences")).pinned; renderPins(); }

@@ -188,6 +188,12 @@ share a versioned draft. The profile remains unchanged until the user reviews
 the current diff, approves both saving and derived `AGENTS.md` generation, and
 clicks **Save profile**.
 
+Draft writes use an exclusive lock in the artifact directory, including across
+extension providers and processes. Locked or stale drafts reject edits rather
+than overwrite another owner's work. Locks are never stolen. After an owner
+crashes, stop all owners and reconcile the draft, profile and recovery files
+before removing the abandoned `solution-profile-draft-<id>.json.lock`.
+
 Save validates syntax, duplicate keys, required values, template-derived types,
 selected enums, enabled check commands and the five E2E fields. Disabled checks
 remain visible skips; missing smoke setup is a warning, not verified startup.
@@ -213,6 +219,8 @@ the listener and invalidates that URL.
 
 Saving runs only the [skill-bundled generator](AGENTS-MD-MAPPING.md#re-generation-policy)
 with fixed arguments and a private parsed JSON snapshot, as required by ADR 0005.
+The interpreter runs from a private working directory with checkout paths
+excluded from executable lookup; Python helpers use isolated module loading.
 It executes **no profile commands, installs, commits or deployments**.
 `AGENTS.md` must be absent or have this generator's ownership marker; hand-maintained,
 linked or concurrently changed files are preserved. Previous generated content
@@ -225,6 +233,9 @@ The two writes are not a transaction. If generation fails, the profile remains
 saved, the UI reports the failure and the session retains it across reloads.
 Resolve the cause, review again and click Save to retry generation; do not
 relabel hand-maintained instructions to bypass the ownership check.
+If draft storage fails after the profile is saved, keep the owning view open,
+restore storage and retry there. That view retains the draft lock until its
+saved state is durable; other owners cannot replace it with older metadata.
 Closing a panel stops its listener; reopening or reloading the extension
 restores its saved session draft. To turn off the canvas, close its panels and
 disable that extension in the host, or disable/uninstall core deliberately,
