@@ -1,5 +1,10 @@
 :root {
   color-scheme: light dark;
+  --status-bar-color: var(--background-color-default, var(--colorNeutralBackground1, #ffffff));
+  --profile-neutral-hover: color-mix(in srgb, var(--text-color-default) 7%, var(--background-color-default));
+  --profile-neutral-pressed: color-mix(in srgb, var(--text-color-default) 12%, var(--background-color-default));
+  --profile-brand-hover: color-mix(in srgb, var(--text-color-default) 10%, var(--true-color-blue));
+  --profile-brand-pressed: color-mix(in srgb, var(--text-color-default) 20%, var(--true-color-blue));
   --surface: var(--colorNeutralBackground1, #ffffff);
   --fg: var(--colorNeutralForeground1, #242424);
   --muted: var(--colorNeutralForeground2, #424242);
@@ -10,11 +15,15 @@
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--surface); color: var(--fg);
-  font: var(--fontSizeBase300, 14px)/1.5 var(--fontFamilyBase, system-ui, sans-serif);
+  font: var(--fontSizeBase300, 14px)/var(--lineHeightBase300, 20px) var(--fontFamilyBase, system-ui, sans-serif);
 }
 header, main, .toolbar-shell { padding: 24px 8px; max-width: 1600px; margin: auto; }
 header { padding-bottom: 16px; }
-h1 { margin: 4px 0 8px; font-size: var(--text-title-large, 26px); line-height: 1.25; }
+h1 {
+  margin: 4px 0 8px; font-family: var(--font-sans-display, var(--fontFamilyBase, system-ui, sans-serif));
+  font-size: var(--text-title-large, 26px); font-weight: var(--fontWeightSemibold, 600);
+  line-height: var(--leading-title-large, 32px);
+}
 h2 { font-size: 17px; margin: 0 0 12px; }
 p { margin: 8px 0 16px; }
 code, pre, fluent-textarea { font-family: var(--font-mono, ui-monospace, monospace); }
@@ -90,7 +99,7 @@ dialog::backdrop { background: #0008; }
 }
 .command-readonly {
   display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 8px 10px;
-  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere;
+  font: 13px/1.5 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); overflow-wrap: anywhere;
   background: color-mix(in srgb, var(--fg) 4%, var(--surface)); border: 1px dashed var(--border); border-radius: 6px;
 }
 .command-readonly.empty { color: var(--muted); font-style: italic; font-family: inherit; }

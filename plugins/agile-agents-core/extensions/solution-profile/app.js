@@ -1,7 +1,7 @@
 import { commands, unavailableReason } from "./commands.mjs";
 import { createChoiceControl } from "./choice-control.mjs";
 import { createControl } from "./controls.mjs";
-import "./fluent.js";
+import { getColorMode, themeChangeEvent } from "./fluent.js";
 
 const $ = id => document.getElementById(id);
 // Keep the host's canvas URL stable; fragments are excluded from HTTP requests and referrers.
@@ -151,15 +151,15 @@ async function openYamlEditor() {
     yamlEditorLoading = true;
     try {
         const { editor } = await import("./monaco.js");
-        const theme = matchMedia("(prefers-color-scheme: dark)");
+        const editorTheme = () => getColorMode() === "dark" ? "vs-dark" : "vs";
         $("yaml-editor").hidden = false;
         yamlEditor = editor.create($("yaml-editor"), {
             value: $("yaml").value, language: "yaml", ariaLabel: "Draft YAML",
-            theme: theme.matches ? "vs-dark" : "vs", automaticLayout: true,
+            theme: editorTheme(), automaticLayout: true,
             minimap: { enabled: false }, readOnly: !state || busy,
             scrollBeyondLastLine: false, tabSize: 2, tabFocusMode: true,
         });
-        theme.addEventListener("change", () => editor.setTheme(theme.matches ? "vs-dark" : "vs"));
+        document.documentElement.addEventListener(themeChangeEvent, () => editor.setTheme(editorTheme()));
         yamlEditor.onDidChangeModelContent(() => {
             const text = yamlEditor.getValue();
             if (text === $("yaml").value) return;

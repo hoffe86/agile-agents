@@ -103,9 +103,11 @@ focus (Escape dismisses it); search still matches that guidance.
 Consumers do not run npm or install dependencies. The YAML view uses the
 locally bundled Monaco editor; if it cannot load, the plain YAML editor remains
 available. Fluent UI Web Components supply buttons, text fields, text areas and
-checkboxes. Fluent design tokens style the page and follow the system light/dark
-preference unless the canvas sets an explicit color mode. Native selects, number
-inputs and modal dialogs retain their browser selection, numeric validation and
+checkboxes. Fluent design tokens use the app's documented semantic colors and
+typography, including live theme changes. The app's color mode also controls native
+inputs and the YAML editor. Outside the app, Fluent's light/dark themes follow the
+system preference. Native selects, number inputs and modal dialogs retain their
+browser selection, numeric validation and
 focus-management behavior, with Fluent token styling. The UI remains
 framework-free and loads no CDN assets.
 

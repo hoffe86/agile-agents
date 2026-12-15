@@ -58,39 +58,58 @@ test("the field search uses the Fluent start slot for its non-interactive icon",
     assert.doesNotMatch(css, /\.search fluent-text-input\s*\{[^}]*padding-inline-start:/);
 });
 
-test("Fluent themes follow system changes and respect an explicit canvas color mode", async () => {
+test("canvas themes follow host root/body modes before the system preference and notify the editor", async () => {
     const source = await fs.readFile(new URL("../../../../../scripts/solution-profile-canvas/fluent-entry.mjs", import.meta.url), "utf8");
     const themes = [];
+    const events = [];
+    const observed = [];
     const media = { matches: false, addEventListener(_name, listener) { this.change = listener; } };
-    const root = { dataset: {} };
+    const root = { dataset: {}, style: {}, dispatchEvent(event) { events.push(event.type); } };
+    const body = { dataset: {} };
+    const theme = name => new Proxy({ name }, { get: (target, key) => target[key] ?? `${name}-${key}` });
     let update;
-    await runInNewContext(source.replace(/^import .*;\r?\n/gm, ""), {
-        document: { documentElement: root },
+    await runInNewContext(source.replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, ""), {
+        document: { documentElement: root, body },
         matchMedia: () => media,
         setTheme: theme => themes.push(theme),
-        webLightTheme: "light", webDarkTheme: "dark",
+        webLightTheme: theme("light"), webDarkTheme: theme("dark"),
+        Event,
         MutationObserver: class {
             constructor(listener) { update = listener; }
             observe(node, options) {
-                assert.equal(node, root);
+                observed.push(node);
                 assert.deepEqual([...options.attributeFilter], ["data-color-mode"]);
             }
         },
     });
-    assert.deepEqual(themes, ["light"]);
+    assert.deepEqual(observed, [root, body]);
+    assert.equal(themes.at(-1).name, "light");
+    assert.equal(root.style.colorScheme, "light");
+    assert.equal(events.at(-1), "profile-theme-change");
+    assert.equal(themes.at(-1).colorNeutralBackground1, "var(--background-color-default, light-colorNeutralBackground1)");
+    assert.equal(themes.at(-1).colorNeutralForeground1, "var(--text-color-default, light-colorNeutralForeground1)");
+    assert.equal(themes.at(-1).fontFamilyBase, "var(--font-sans, light-fontFamilyBase)");
     media.matches = true;
     media.change();
-    assert.equal(themes.at(-1), "dark");
+    assert.equal(themes.at(-1).name, "dark");
     root.dataset.colorMode = "light";
     update();
-    assert.equal(themes.at(-1), "light");
+    assert.equal(themes.at(-1).name, "light");
+    assert.equal(root.style.colorScheme, "light");
     root.dataset.colorMode = "dark";
     media.matches = false;
     media.change();
-    assert.equal(themes.at(-1), "dark");
+    assert.equal(themes.at(-1).name, "dark");
+    assert.equal(themes.at(-1).colorNeutralBackground1, "var(--background-color-default, dark-colorNeutralBackground1)");
     delete root.dataset.colorMode;
+    body.dataset.colorMode = "dark";
     update();
-    assert.equal(themes.at(-1), "light");
+    assert.equal(themes.at(-1).name, "dark");
+    assert.equal(root.style.colorScheme, "dark");
+    assert.equal(events.length, themes.length);
+    delete body.dataset.colorMode;
+    update();
+    assert.equal(themes.at(-1).name, "light");
 });
 
 async function fixture(t, { restore = false, prepare } = {}) {
@@ -296,7 +315,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     toolbar.isConnected = true;
     const document = {
         activeElement,
-        documentElement: { style: {} },
+        documentElement: { style: {}, addEventListener(name, handler) { handlers.set(`root:${name}`, handler); } },
         getElementById: id => nodes[id] ?? Object.assign(makeNode("div"), { id, isConnected: true }),
         createElement: makeNode,
         querySelector(selector) {
@@ -309,10 +328,13 @@ test("the installed client edits items and keeps YAML changes in the session dra
     let editorText;
     let onEditorChange;
     let editorOptions;
+    let editorTheme;
+    let colorMode = "dark";
     let failEditorLoad = true;
     let confirmReload = false;
     const context = {
         commands, unavailableReason, createChoiceControl, createControl, document, location: address,
+        getColorMode: () => colorMode, themeChangeEvent: "profile-theme-change",
         sessionStorage: { getItem() { return null; }, setItem() {} },
         window: { addEventListener(name, handler) { handlers.set(`window:${name}`, handler); } },
         fetch: (url, options) => fetch(new URL(url, address), options),
@@ -339,7 +361,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
                     layout() {},
                 };
             },
-            setTheme() {},
+            setTheme(value) { editorTheme = value; },
             } };
         },
     };
@@ -347,7 +369,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     const client = app.replace(/^import \{ commands, unavailableReason \} from "\.\/commands\.mjs";\s*/, "")
         .replace(/^import \{ createChoiceControl \} from "\.\/choice-control\.mjs";\s*/, "")
         .replace(/^import \{ createControl \} from "\.\/controls\.mjs";\s*/, "")
-        .replace(/^import "\.\/fluent\.js";\s*/, "")
+        .replace(/^import \{ getColorMode, themeChangeEvent \} from "\.\/fluent\.js";\s*/, "")
         .replace('import("./monaco.js")', "loadMonaco()");
     await runInNewContext(`(async () => { ${client}\nglobalThis.runCommand = runCommand; })()`, context);
 
@@ -533,9 +555,14 @@ test("the installed client edits items and keeps YAML changes in the session dra
     await Promise.resolve();
     assert.equal(editorOptions.language, "yaml");
     assert.equal(editorOptions.tabFocusMode, true);
+    assert.equal(editorOptions.theme, "vs-dark", "the app's dark mode overrides a light system preference");
     assert.equal(nodes.error.hidden, true);
     editorText = `# kept in the editor\n${editorText}`;
     onEditorChange();
+    colorMode = "light";
+    handlers.get("root:profile-theme-change")();
+    assert.equal(editorTheme, "vs");
+    assert.match(nodes.yaml.value, /^# kept in the editor/);
     assert.equal(nodes["apply-yaml"].disabled, false);
     assert.equal(nodes.save.disabled, true);
     await context.runCommand("form");
