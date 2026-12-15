@@ -1,5 +1,7 @@
 import { commands, unavailableReason } from "./commands.mjs";
 import { createChoiceControl } from "./choice-control.mjs";
+import { createControl } from "./controls.mjs";
+import "./fluent.js";
 
 const $ = id => document.getElementById(id);
 // Keep the host's canvas URL stable; fragments are excluded from HTTP requests and referrers.
@@ -44,7 +46,7 @@ let commandField;
 let commandEditorOpener;
 
 function element(tag, text, className) {
-    const node = document.createElement(tag);
+    const node = createControl(document, tag);
     if (text !== undefined) node.textContent = text;
     if (className) node.className = className;
     return node;
@@ -68,7 +70,7 @@ function error(message) {
 }
 
 function saveState() {
-    document.querySelectorAll("button, input, textarea, select").forEach(node => {
+    document.querySelectorAll("fluent-button, fluent-text-input, fluent-textarea, fluent-checkbox, input, select").forEach(node => {
         node.disabled = !state || busy || node.dataset.missing === "true";
     });
     yamlEditor?.updateOptions({ readOnly: !state || busy });
@@ -246,8 +248,7 @@ function cleanupPreview(value) {
 function renderCleanup() {
     cleanupFields = state.fields.filter(f => f.outOfTemplate);
     $("cleanup-list").replaceChildren(...cleanupFields.map((field, index) => {
-        const input = element("input");
-        input.type = "checkbox";
+        const input = element("checkbox");
         input.checked = false;
         input.dataset.cleanupIndex = String(index);
         const label = element("label");
@@ -260,7 +261,7 @@ function renderCleanup() {
 }
 
 function syncCleanup() {
-    const boxes = [...$("cleanup-list").querySelectorAll("input[type=checkbox]")];
+    const boxes = [...$("cleanup-list").querySelectorAll("fluent-checkbox")];
     const selected = boxes.filter(box => box.checked).length;
     $("cleanup-all").checked = selected === boxes.length && boxes.length > 0;
     $("cleanup-all").indeterminate = selected > 0 && selected < boxes.length;
@@ -339,7 +340,7 @@ async function openModel(opener) {
 }
 
 function commandArgs() {
-    return [...$("command-args").querySelectorAll("input")].map(input => input.value);
+    return [...$("command-args").querySelectorAll("fluent-text-input")].map(input => input.value);
 }
 
 function renderCommandPreview() {
@@ -356,7 +357,7 @@ function renderCommandPreview() {
 
 function argumentRow(value = "") {
     const li = document.createElement("li");
-    const input = document.createElement("input");
+    const input = createControl(document, "input");
     input.type = "text";
     input.value = value;
     input.autocomplete = "off";
@@ -377,7 +378,7 @@ function argumentRow(value = "") {
             if (row.nextElementSibling) { row.before(row.nextElementSibling); relabelArguments(); input.focus(); }
         }),
         control("Remove", "Remove argument", row => {
-            const next = row.nextElementSibling?.querySelector("input") || row.previousElementSibling?.querySelector("input");
+            const next = row.nextElementSibling?.querySelector("fluent-text-input") || row.previousElementSibling?.querySelector("fluent-text-input");
             row.remove();
             relabelArguments();
             (next || $("add-command-arg")).focus();
@@ -388,8 +389,8 @@ function argumentRow(value = "") {
 function relabelArguments() {
     [...$("command-args").children].forEach((row, index) => {
         const n = index + 1;
-        row.querySelector("input").setAttribute("aria-label", `Argument ${n}`);
-        const [up, down, remove] = row.querySelectorAll("button");
+        row.querySelector("fluent-text-input").setAttribute("aria-label", `Argument ${n}`);
+        const [up, down, remove] = row.querySelectorAll("fluent-button");
         up.setAttribute("aria-label", `Move argument ${n} up`);
         down.setAttribute("aria-label", `Move argument ${n} down`);
         remove.setAttribute("aria-label", `Remove argument ${n}`);
@@ -566,7 +567,7 @@ function renderItems() {
         remove.addEventListener("click", () => {
             itemEntries.splice(index, 1);
             renderItems();
-            (list.querySelectorAll("button")[Math.min(index, itemEntries.length - 1)] || $("item-input")).focus();
+            (list.querySelectorAll("fluent-button")[Math.min(index, itemEntries.length - 1)] || $("item-input")).focus();
         });
         li.append(remove);
         list.append(li);
@@ -639,7 +640,7 @@ function fieldControl(field) {
         control.title = control.textContent;
     } else if (field.allowCustom && field.kind === "string") {
         customChoice = createChoiceControl({
-            document, id, label: field.key.split(".").at(-1).replaceAll("_", " "),
+            document, createElement: tag => createControl(document, tag), id, label: field.key.split(".").at(-1).replaceAll("_", " "),
             value: field.value, choices: field.choices,
             pending: pendingChoices.get(field.key),
             onPending: (value, invalid) => {
@@ -670,12 +671,13 @@ function fieldControl(field) {
     } else if (Array.isArray(field.items)) {
         control = fieldTags(field, id);
     } else if (field.kind === "yaml" || (typeof field.value === "string" && field.value.includes("\n"))) {
-        control = document.createElement("textarea");
-        control.rows = Math.min(10, Math.max(3, field.value.split("\n").length));
+        control = createControl(document, "textarea");
+        control.style.height = `${Math.min(10, Math.max(3, field.value.split("\n").length)) * 1.6 + 1.5}em`;
+        control.setAttribute("resize", "vertical");
         control.spellcheck = false;
         control.value = field.value;
     } else {
-        control = document.createElement("input");
+        control = field.kind === "number" ? document.createElement("input") : createControl(document, "input");
         control.type = field.kind === "number" ? "number" : "text";
         control.value = field.kind === "nullable" ? JSON.stringify(field.value) : field.value ?? "";
     }
@@ -707,7 +709,7 @@ function fieldControl(field) {
         : field.kind === "nullable" ? "\nUse null or a JSON scalar (quote text)." : ""), "help-tip");
     hint.id = `${id}-hint`;
     hint.setAttribute("role", "tooltip");
-    const help = document.createElement("button");
+    const help = createControl(document, "button");
     help.type = "button";
     help.className = "help-button";
     help.dataset.help = field.key;
@@ -723,7 +725,7 @@ function fieldControl(field) {
         const errorTip = element("p", problems.map(p => p.message).join("\n"), "help-tip");
         errorTip.id = `${id}-error`;
         errorTip.setAttribute("role", "tooltip");
-        const errorButton = document.createElement("button");
+        const errorButton = createControl(document, "button");
         errorButton.type = "button";
         errorButton.className = "help-button error-button";
         errorButton.dataset.error = field.key;
@@ -1104,7 +1106,7 @@ $("add-command-arg").addEventListener("click", () => {
     const row = argumentRow();
     $("command-args").append(row);
     relabelArguments();
-    row.querySelector("input").focus();
+    row.querySelector("fluent-text-input").focus();
 });
 $("command-form").addEventListener("submit", async e => {
     e.preventDefault();
@@ -1124,7 +1126,7 @@ $("command-editor").addEventListener("cancel", e => { e.preventDefault(); if (!b
 $("cleanup-form").addEventListener("submit", async e => {
     e.preventDefault();
     if (busy) return;
-    const keys = [...$("cleanup-list").querySelectorAll("input:checked")].map(box => cleanupFields[Number(box.dataset.cleanupIndex)].keys);
+    const keys = [...$("cleanup-list").querySelectorAll("fluent-checkbox")].filter(box => box.checked).map(box => cleanupFields[Number(box.dataset.cleanupIndex)].keys);
     if (!keys.length) return;
     if (await act("remove-fields", { keys })) closeCleanup();
     else {
@@ -1138,7 +1140,7 @@ $("close-cleanup").addEventListener("click", closeCleanup);
 $("review-unused-fields").addEventListener("click", openCleanup);
 $("cleanup-list").addEventListener("change", syncCleanup);
 $("cleanup-all").addEventListener("change", e => {
-    $("cleanup-list").querySelectorAll("input[type=checkbox]").forEach(box => { box.checked = e.target.checked; });
+    $("cleanup-list").querySelectorAll("fluent-checkbox").forEach(box => { box.checked = e.target.checked; });
     syncCleanup();
 });
 $("cleanup-dialog").addEventListener("cancel", e => { e.preventDefault(); if (!busy) closeCleanup(); });
@@ -1162,7 +1164,7 @@ $("command-dialog").addEventListener("cancel", e => { e.preventDefault(); closeC
 $("command-search").addEventListener("input", renderCommands);
 $("command-dialog").addEventListener("keydown", e => {
     if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
-    const buttons = [...$("command-results").querySelectorAll("button:not(:disabled)")];
+    const buttons = [...$("command-results").querySelectorAll("fluent-button")].filter(button => !button.disabled);
     if (!buttons.length) return;
     e.preventDefault();
     const index = buttons.indexOf(document.activeElement);
@@ -1171,7 +1173,7 @@ $("command-dialog").addEventListener("keydown", e => {
     buttons[next].focus();
 });
 $("views").addEventListener("keydown", e => {
-    const buttons = [...$("view-actions").querySelectorAll("button:not(:disabled)")];
+    const buttons = [...$("view-actions").querySelectorAll("fluent-button")].filter(button => !button.disabled);
     if (!buttons.length) return;
     const index = buttons.indexOf(e.target);
     const next = e.target === $("views").querySelector("summary")

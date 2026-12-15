@@ -102,7 +102,14 @@ focus (Escape dismisses it); search still matches that guidance.
 
 Consumers do not run npm or install dependencies. The YAML view uses the
 locally bundled Monaco editor; if it cannot load, the plain YAML editor remains
-available. The committed bundles include the locked YAML parser and Monaco,
+available. Fluent UI Web Components supply buttons, text fields, text areas and
+checkboxes. Fluent design tokens style the page and follow the system light/dark
+preference unless the canvas sets an explicit color mode. Native selects, number
+inputs and modal dialogs retain their browser selection, numeric validation and
+focus-management behavior, with Fluent token styling. The UI remains
+framework-free and loads no CDN assets.
+
+The committed bundles include Fluent UI, the locked YAML parser and Monaco,
 with their licenses and third-party notices; the runtime
 supplies the Copilot SDK. The extension requires Node.js 22+. Saving and
 generating `AGENTS.md` also needs Bash and Python 3 on Unix, or PowerShell
@@ -117,10 +124,14 @@ npm run check:bundle --prefix scripts/solution-profile-canvas
 npm test --prefix scripts/solution-profile-canvas
 ```
 
-`esbuild`, `yaml` and `monaco-editor` are pinned build dependencies under
+`esbuild`, `yaml`, `monaco-editor`, `@fluentui/web-components` and its theme tokens
+are pinned build dependencies under
 `scripts/solution-profile-canvas/`, outside the distributed plugin. The build
 replaces Monaco's embedded DOMPurify with the patched, locked override. Include the
 generated bundles, assets and licenses in the same change; plugin installation does not build them.
+`fluent-upstream.LICENSE` retains the upstream Fluent and FAST notices absent
+from their npm archives; the build combines these with the packaged dependency
+licenses in `fluent.LICENSE`.
 CI tests the shipped files before installing build dependencies, then rejects
 bundle drift on Linux and Windows. Packaging tests copy core outside this
 checkout without `node_modules`, stub only the SDK connection, and exercise

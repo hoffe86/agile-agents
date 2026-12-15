@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commands, unavailableReason } from "../commands.mjs";
 import { createChoiceControl } from "../choice-control.mjs";
+import { createControl } from "../controls.mjs";
 
 // Only the host SDK boundary is replaced; copied plugin code, YAML and generators run unchanged.
 const sdk = `data:text/javascript,${encodeURIComponent(`
@@ -40,7 +41,7 @@ infrastructure: { deploy_verify: "off" }
 test("the Commands toolbar button is icon-only and retains its accessible label", async () => {
     const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
     const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
-    const button = html.match(/<button id="commands"[^>]*>[\s\S]*?<\/button>/)?.[0];
+    const button = html.match(/<fluent-button id="commands"[^>]*>[\s\S]*?<\/fluent-button>/)?.[0];
     assert.ok(button);
     assert.match(button, /aria-label="Commands"/);
     assert.match(button, /title="Commands"/);
@@ -49,13 +50,47 @@ test("the Commands toolbar button is icon-only and retains its accessible label"
     assert.match(css, /#commands\s*\{[^}]*width:\s*44px\s*;/);
 });
 
-test("the field search reserves space for its non-interactive icon", async () => {
+test("the field search uses the Fluent start slot for its non-interactive icon", async () => {
     const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
     const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
-    assert.match(html, /<label class="search" for="search">[\s\S]*?<svg\b[^>]*aria-hidden="true"[\s\S]*?<input id="search"/);
-    assert.match(css, /\.search\s*\{[^}]*position:\s*relative\s*;/);
-    assert.match(css, /\.search svg\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;/);
-    assert.match(css, /\.search input\[type="search"\]\s*\{[^}]*padding-inline-start:\s*38px;/);
+    assert.match(html, /<label class="search" for="search">[\s\S]*?<fluent-text-input id="search"[\s\S]*?<svg slot="start"[^>]*aria-hidden="true"/);
+    assert.match(css, /\.search svg\s*\{[^}]*pointer-events:\s*none;/);
+    assert.doesNotMatch(css, /\.search fluent-text-input\s*\{[^}]*padding-inline-start:/);
+});
+
+test("Fluent themes follow system changes and respect an explicit canvas color mode", async () => {
+    const source = await fs.readFile(new URL("../../../../../scripts/solution-profile-canvas/fluent-entry.mjs", import.meta.url), "utf8");
+    const themes = [];
+    const media = { matches: false, addEventListener(_name, listener) { this.change = listener; } };
+    const root = { dataset: {} };
+    let update;
+    await runInNewContext(source.replace(/^import .*;\r?\n/gm, ""), {
+        document: { documentElement: root },
+        matchMedia: () => media,
+        setTheme: theme => themes.push(theme),
+        webLightTheme: "light", webDarkTheme: "dark",
+        MutationObserver: class {
+            constructor(listener) { update = listener; }
+            observe(node, options) {
+                assert.equal(node, root);
+                assert.deepEqual([...options.attributeFilter], ["data-color-mode"]);
+            }
+        },
+    });
+    assert.deepEqual(themes, ["light"]);
+    media.matches = true;
+    media.change();
+    assert.equal(themes.at(-1), "dark");
+    root.dataset.colorMode = "light";
+    update();
+    assert.equal(themes.at(-1), "light");
+    root.dataset.colorMode = "dark";
+    media.matches = false;
+    media.change();
+    assert.equal(themes.at(-1), "dark");
+    delete root.dataset.colorMode;
+    update();
+    assert.equal(themes.at(-1), "light");
 });
 
 async function fixture(t, { restore = false, prepare } = {}) {
@@ -113,7 +148,7 @@ async function fixture(t, { restore = false, prepare } = {}) {
     };
 }
 
-test("the installed canvas serves Monaco and its assets locally under the restrictive policy", async t => {
+test("the installed canvas serves Fluent and Monaco locally under the restrictive policy", async t => {
     const { open } = await fixture(t);
     const panel = await open("monaco-assets");
     const origin = new URL(panel.url).origin;
@@ -123,6 +158,7 @@ test("the installed canvas serves Monaco and its assets locally under the restri
     assert.match(policy, /worker-src 'self'/);
     assert.match(policy, /script-src 'self'/);
     for (const [file, type] of [
+        ["fluent.js", "text/javascript"], ["controls.mjs", "text/javascript"],
         ["monaco.js", "text/javascript"], ["monaco-worker.js", "text/javascript"],
         ["monaco.css", "text/css"], ["monaco-codicon.ttf", "font/ttf"],
     ]) {
@@ -139,6 +175,10 @@ test("the installed canvas serves Monaco and its assets locally under the restri
         }
     }
     assert.equal((await fetch(`${origin}/monaco.LICENSE`)).status, 401);
+    assert.equal((await fetch(`${origin}/fluent.LICENSE`)).status, 401);
+    const notices = await fs.readFile(new URL("../fluent.LICENSE", import.meta.url), "utf8");
+    for (const dependency of ["@fluentui/web-components", "@microsoft/fast-element", "@fluentui/tokens", "tslib"])
+        assert.ok(notices.includes(dependency), dependency);
 });
 
 test("the installed client edits items and keeps YAML changes in the session draft", async t => {
@@ -171,7 +211,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     };
     const matches = (node, selector) => selector.split(",").some(part => {
         const query = part.trim();
-        const tag = query.match(/^[a-z]+/i)?.[0];
+        const tag = query.match(/^[a-z][a-z-]*/i)?.[0];
         if (tag && node.tagName !== tag.toUpperCase()) return false;
         if ([...query.matchAll(/\.([\w-]+)/g)].some(([, name]) => !node.classList.contains(name))) return false;
         for (const [, name, expected] of query.matchAll(/\[([\w-]+)(?:=["']?([^"'\]]+)["']?)?\]/g)) {
@@ -239,9 +279,10 @@ test("the installed client edits items and keeps YAML changes in the session dra
         allNodes.add(node);
         return node;
     };
-    const nodes = Object.fromEntries(ids.map(id => [id, Object.assign(makeNode("div"), { id, isConnected: true })]));
-    Object.assign(nodes.save, { tagName: "BUTTON", dataset: { action: "save" } });
-    Object.assign(nodes["apply-yaml"], { tagName: "BUTTON", dataset: { action: "apply-yaml" } });
+    const tagsById = new Map([...page.matchAll(/<([\w-]+)\b[^>]*\bid="([^"]+)"/g)].map(([, tag, id]) => [id, tag]));
+    const nodes = Object.fromEntries(ids.map(id => [id, Object.assign(makeNode(tagsById.get(id)), { id, isConnected: true })]));
+    for (const [, id, action] of page.matchAll(/id="([^"]+)"[^>]*data-action="([^"]+)"/g))
+        nodes[id].dataset.action = action;
     const toolbar = makeNode("header");
     toolbar.className = "toolbar-shell";
     toolbar.isConnected = true;
@@ -263,7 +304,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     let failEditorLoad = true;
     let confirmReload = false;
     const context = {
-        commands, unavailableReason, createChoiceControl, document, location: address,
+        commands, unavailableReason, createChoiceControl, createControl, document, location: address,
         sessionStorage: { getItem() { return null; }, setItem() {} },
         window: { addEventListener(name, handler) { handlers.set(`window:${name}`, handler); } },
         fetch: (url, options) => fetch(new URL(url, address), options),
@@ -297,6 +338,8 @@ test("the installed client edits items and keeps YAML changes in the session dra
     document.activeElement = nodes["review-unused-fields"];
     const client = app.replace(/^import \{ commands, unavailableReason \} from "\.\/commands\.mjs";\s*/, "")
         .replace(/^import \{ createChoiceControl \} from "\.\/choice-control\.mjs";\s*/, "")
+        .replace(/^import \{ createControl \} from "\.\/controls\.mjs";\s*/, "")
+        .replace(/^import "\.\/fluent\.js";\s*/, "")
         .replace('import("./monaco.js")', "loadMonaco()");
     await runInNewContext(`(async () => { ${client}\nglobalThis.runCommand = runCommand; })()`, context);
 
@@ -324,7 +367,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     nodes["review-unused-fields"].focus();
     await handlers.get("review-unused-fields:click")();
     assert.equal(nodes["cleanup-dialog"].open, true);
-    const checkboxes = nodes["cleanup-list"].querySelectorAll("input[type=checkbox]");
+    const checkboxes = nodes["cleanup-list"].querySelectorAll("fluent-checkbox");
     assert.equal(checkboxes.length, 2);
     assert.equal(checkboxes.some(box => box.checked), false);
     assert.equal(nodes["confirm-cleanup"].disabled, true);
@@ -362,6 +405,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     await context.runCommand("changes");
     assert.equal(nodes["changes-view"].hidden, true);
     let customInput = nodes.fields.querySelector(".choice-input");
+    assert.equal(customInput.tagName, "FLUENT-TEXT-INPUT");
     customInput.value = "bad\u0085value";
     customInput.events.input();
     customInput.events.change();
@@ -406,7 +450,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
 
     nodes["review-unused-fields"].focus();
     await handlers.get("review-unused-fields:click")();
-    const remaining = nodes["cleanup-list"].querySelectorAll("input[type=checkbox]");
+    const remaining = nodes["cleanup-list"].querySelectorAll("fluent-checkbox");
     assert.equal(remaining.length, 1);
     assert.equal(remaining[0].checked, false);
     remaining[0].checked = true;
@@ -433,7 +477,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     assert.equal(fieldHead.classList.contains("tip-dismissed"), false);
     nodes.fields.querySelector(".add-items").events.click();
     assert.equal(nodes["items-dialog"].open, true);
-    let tags = nodes["items-list"].querySelectorAll("button");
+    let tags = nodes["items-list"].querySelectorAll("fluent-button");
     assert.deepEqual(tags.map(tag => tag.textContent), ["one ×", "two ×"]);
     tags[0].events.click();
     assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["one", "two"]);
@@ -445,7 +489,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     assert.match(nodes["items-error"].textContent, /Add the typed item/);
     nodes["item-input"].value = "three";
     handlers.get("add-item:click")();
-    tags = nodes["items-list"].querySelectorAll("button");
+    tags = nodes["items-list"].querySelectorAll("fluent-button");
     assert.deepEqual(tags.map(tag => tag.textContent), ["two ×", "three ×"]);
     await handlers.get("items-form:submit")({ preventDefault() {} });
     assert.equal(nodes["items-dialog"].open, false, nodes["items-error"].textContent);
@@ -454,12 +498,13 @@ test("the installed client edits items and keeps YAML changes in the session dra
     assert.match(nodes.fields.querySelector(".status-tip").textContent, /differs from the original/i);
 
     nodes.fields.querySelector(".add-items").events.click();
-    nodes["items-list"].querySelectorAll("button")[0].events.click();
+    nodes["items-list"].querySelectorAll("fluent-button")[0].events.click();
     handlers.get("cancel-items:click")();
     assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["two", "three"]);
 
     nodes.search.value = "identity.codename";
     handlers.get("search:input")();
+    assert.equal(nodes.fields.querySelector("fluent-text-input").value, "");
     assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Unknown");
     assert.match(nodes.fields.querySelector(".status-tip").textContent, /empty or has not been provided/);
     nodes.search.value = "tech_stack.coverage_threshold";
@@ -490,6 +535,21 @@ test("the installed client edits items and keeps YAML changes in the session dra
     assert.match((await request(panel.url, "state")).text, /^# kept in the editor/);
     assert.equal(nodes["apply-yaml"].disabled, true);
     assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+
+    await context.runCommand("save");
+    assert.equal(nodes["save-dialog"].open, true);
+    assert.equal(nodes.reviewed.checked, false);
+    assert.equal(nodes["confirm-save"].disabled, true);
+    await handlers.get("save-form:submit")({ preventDefault() {} });
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+    nodes.reviewed.checked = true;
+    handlers.get("reviewed:change")({ target: nodes.reviewed });
+    assert.equal(nodes["confirm-save"].disabled, false);
+    await handlers.get("save-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["save-dialog"].open, false, nodes.error.textContent);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"),
+        (await request(panel.url, "state")).text);
+    assert.match(await fs.readFile(path.join(consumer, "AGENTS.md"), "utf8"), /# AGENTS.md/);
 });
 
 async function request(url, operation, input) {

@@ -1,8 +1,8 @@
-export function createChoiceControl({ document, id, label, value, choices, pending, onPending = () => {}, onChange }) {
+export function createChoiceControl({ document, createElement = tag => document.createElement(tag), id, label, value, choices, pending, onPending = () => {}, onChange }) {
     const select = document.createElement("select");
     const custom = document.createElement("div");
     const customLabel = document.createElement("label");
-    const input = document.createElement("input");
+    const input = createElement("input");
     const error = document.createElement("p");
     const current = value ?? "";
     const isCustom = !!pending || (current !== "" && !choices.includes(current));
