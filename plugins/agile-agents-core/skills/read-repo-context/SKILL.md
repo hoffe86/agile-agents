@@ -12,6 +12,11 @@ metadata:
 
 Apply the context steps before role-specific work; load later references only when needed.
 
+Before an author workflow, read only **Engagement contract** in
+[engagement-contract.md](references/engagement-contract.md#engagement-contract).
+Check read-only restrictions first; actual assignment provenance selects the
+contract, never missing context. Other roles retain their existing permissions.
+
 ## 1. Read repo-level instructions
 
 Discover `.github/copilot-instructions.md`, `AGENTS.md`, and any equivalent the
@@ -32,8 +37,9 @@ conflicts with their source and scope.
 **Profile fields override agent defaults**, never safety/security. Honour the
 calling role's field list:
 
-- If missing, report it to the orchestrator/user; `bootstrapper` owns the interview and approved setup. Do not improvise a profile.
-- If a specific field you need is empty, ask the user once for that field — do not guess.
+- Factory: if missing, report to the orchestrator; `bootstrapper` owns approved setup. Do not improvise a profile.
+- Standalone: no profile/bootstrap prerequisite; discover relevant repo/task context, honour existing constraints and clarify material gaps.
+- If a needed field is empty, clarify material uncertainty — do not guess.
 - Cite the profile field path (e.g. `solution-profile.yaml: tech_stack.test_discipline`) in your hand-off when it shaped a non-trivial choice.
 
 ## 3. Shared judgement and conditional guidance

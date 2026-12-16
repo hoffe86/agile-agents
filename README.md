@@ -3,17 +3,24 @@
 The **Agentic Agile Harness** guides prepared requirements through
 **Research → Plan → Implement → Review** in GitHub Copilot CLI, using specialist
 agents, technology-neutral skills, human approval and independent checks.
+Implementation specialists also handle standalone fixes and adjustments,
+including follow-up work after factory delivery.
 
 **[Documentation website](https://hoffe86.github.io/agile-agents/)** ·
 [Guides and reference](docs/README.md)
 
 ## Install
 
-Install core and start the bootstrapper from your solution root:
+Install core:
 
 ```shell
 copilot plugin marketplace add hoffe86/agile-agents
 copilot plugin install agile-agents-core@agentic-universe
+```
+
+For factory delivery with `dev-lead`, bootstrap from your solution root:
+
+```shell
 copilot --agent agile-agents-core:bootstrapper
 ```
 
@@ -48,6 +55,18 @@ plugin is independent and not required by core.
 approval. It then authors approved tasks or delegates them. Authors own their
 tests; deterministic checks precede [fresh, read-only peer review](docs/flow/review.md#calling-an-engineering-peer).
 `capability-scout` proposes improvements but never adopts them.
+
+For a bounded adjustment, start a specialist directly:
+
+```shell
+copilot --agent agile-agents-core:coding
+```
+
+Standalone work needs no factory run or mandatory profile setup. Specialists
+honor repository constraints, run task-relevant checks and report limitations.
+They may hand bounded work to colleagues, such as IaC changes to `infrastructure`,
+without starting the factory. See [standalone specialist work](docs/flow/implement.md#standalone-specialist-work).
+An active factory assignment retains its coordinator and gates.
 
 Creating a pull request requires separate user approval. Merging or closing a
 pull request, rewriting shared history and production deployment are human-only.

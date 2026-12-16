@@ -20,7 +20,9 @@ IMPLEMENTATION_AGENTS = frozenset({"coding", "infrastructure", "data-scientist"}
 # Tools that write to the workspace. Any agent using one before approval is
 # implementation work done without the gate, whether top-level or delegated.
 WRITE_TOOLS = frozenset({"edit", "create", "apply_patch", "write"})
-CONTRIBUTION_MODE = re.compile(r"^[\s>*-]*Mode:\s*`?(research|refinement)`?\s*$", re.MULTILINE)
+# Only the leading dispatch header, never quoted/listed/fenced task data.
+CONTRIBUTION_MODE = re.compile(
+    r"\A\s*Mode:[ \t]*`?(research|refinement)`?[ \t]*\r?$", re.MULTILINE)
 PLAN_APPROVAL_CHOICES = ("Approve and run autonomously", "Adjust plan", "Cancel")
 
 

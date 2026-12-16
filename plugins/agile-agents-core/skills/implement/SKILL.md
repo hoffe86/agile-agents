@@ -15,7 +15,8 @@ metadata:
 
 ## Purpose
 
-Deliver exactly the approved plan, task by task, with proof that it works.
+Deliver the authorized task with proof that it works: an approved factory plan
+or bounded standalone request under `read-repo-context`'s **Engagement contract**.
 Implement changes code, tests and IaC; it does not change the plan, approve
 its own work, or review itself.
 
@@ -24,7 +25,7 @@ Typical users: `dev-lead` (Stages 6–7, direct or delegated), `coding`,
 
 ## Outcome
 
-For each approved task:
+For each authorized task:
 
 - the change, inside the approved scope and locked design;
 - tests or IaC validation covering every added or changed behavior;
@@ -35,7 +36,8 @@ For each approved task:
 
 ## Rules
 
-- Start only after plan approval, and design approval when required.
+- Factory: start only after plan approval, and design approval when required.
+  Standalone: use the originating user request, not an absent approval, as authority.
 - Do not add a dependency, boundary, contract or cloud resource that was not
   approved; stop and report instead.
 - Keep one implementation writer active at a time, in dependency order.
@@ -53,11 +55,14 @@ For each approved task:
 
 ## Exit gates
 
-1. Per task: build green, the task's tests pass, every behavior names its test,
+1. Factory per task: build green, the task's tests pass, every behavior names its test,
    test changes are justified, and acceptance criteria match the change.
-2. Combined: the combined-diff `test-bar-gate` passes (lint, typecheck, unit,
+   Standalone: run task/risk-relevant checks; report failures/unavailable
+   verification, never unsupported green.
+2. Factory combined: the combined-diff `test-bar-gate` passes (lint, typecheck, unit,
    smoke as configured), plus any profile-enabled deploy check.
-3. Independent review follows; the author never reviews its own work.
+3. Factory independent review follows; standalone has no automatic review
+   fan-out. The author never reviews its own work.
 
 The caller enforces these gates. Under `dev-lead`, `dev-lead` remains
 authoritative for approval, sequencing, the deterministic gate, retries and
@@ -84,7 +89,8 @@ Send each author only that task's acceptance criteria, approach note and
 locked-design constraints. Under `dev-lead`, use the dispatch and ready-set
 recipe in `dev-lead-templates`.
 
-Delegated work returns its canonical hand-off, one per task. Direct `dev-lead`
+Factory delegated work returns its canonical hand-off, one per task. Standalone
+peer tasks and returns follow the shared engagement contract. Direct `dev-lead`
 work records the same evidence in the task's session record as
 supervisor-owned evidence: never invent a worker identity, sentinel or
 `handoff_received` event. Carry all task evidence into the combined-diff review.

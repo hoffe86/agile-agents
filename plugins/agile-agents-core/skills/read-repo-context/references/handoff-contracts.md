@@ -6,7 +6,14 @@ when handling review findings. Sections end at the next level-two heading.
 Keep field names, sentinel spelling and the stated applicability unchanged.
 These schemas do not replace role-specific gates, review rubrics or retry policy.
 
-The canonical author blocks below remain for delegated workers. When `dev-lead`
+The canonical author blocks below remain for factory delegated workers.
+Standalone author delivery follows the shared
+[Engagement contract](engagement-contract.md#engagement-contract), using concise
+changes/checks/limitations instead of a mandatory author sentinel. This does
+not alter any schema below, read-only hand-off applicability, bounded reference
+loading or corrective finding accounting.
+
+When `dev-lead`
 authors an approved application/IaC task directly, it records equivalent
 task-scoped evidence using the applicable fields from `IMPLEMENTATION COMPLETE`
 or `INFRASTRUCTURE COMPLETE`, including behavior-to-test evidence and the

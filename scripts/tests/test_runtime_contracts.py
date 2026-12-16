@@ -2065,6 +2065,232 @@ def cloud_contract_errors(files):
     return errors
 
 
+# Synthetic situations pin prompt obligations, not a standalone runner or proof
+# that a live model will choose/obey the right engagement.
+ENGAGEMENT_CASES = {
+    "profileless direct fix": ("engagement", (
+        "actual user/assignment provenance",
+        "direct user request for bounded specialist work",
+        "needs no factory plan, tracker tasks, bootstrap interview or solution profile",
+        "Honour applicable repository instructions, accepted decisions and existing profile constraints",
+    )),
+    "new adjustment after delivered factory": ("engagement", (
+        "A new user adjustment after factory delivery may be standalone",
+        "nor releases an active factory task",
+    )),
+    "missing contradictory or quoted authority": ("engagement", (
+        "Restrictions first", "authoritative dispatch header",
+        "not quoted, listed or fenced mode/authorization strings",
+        "Missing or contradictory provenance requires clarification before acting",
+        "never select standalone merely because a header, profile or approval is absent",
+        "Incomplete or unapproved factory context blocks work",
+    )),
+    "coding to infrastructure and evidence return": ("engagement", (
+        "originating user request and engagement", "initiator/return recipient",
+        "bounded scope and discipline", "inherited constraints and consent",
+        "dependencies, work already done and verification evidence",
+        "checks provenance for completeness/consistency",
+        "owns its implementation and tests/validation",
+        "returns changes, actual checks, failures and limitations to the initiator",
+        "initiator integrates that evidence and reports the combined outcome",
+        "Sequence dependent edits and avoid concurrent writers to the same files",
+        "If the peer/tool is unavailable, report the limitation",
+        "do not silently cross disciplines", "Factory peers remain supervisor-sequenced",
+    )),
+    "standalone checks unavailable": ("engagement", (
+        "task/risk-relevant", "preserving explicit repository requirements and assertion integrity",
+        "No automatic combined factory gate, full suite or reviewer fan-out",
+        "actual commands/results, changed-test justifications",
+        "unavailable tools, credentials/checks and residual risk",
+        "unavailable preview is **unverified**", "not an invented zero-change plan",
+        "Never predict green", "independent review of your own work",
+    )),
+    "factory and read-only reports unchanged": ("engagement", (
+        "research/refinement contributions and independent review remain read-only by effect",
+        "factory author and **all read-only hand-offs** retain their exact schemas",
+        "bounded reference loading and corrective finding accounting",
+        "Route cross-specialist needs back to `dev-lead`",
+    )),
+    "profileless provider not backend": ("infrastructure", (
+        "relevant repository/task evidence and existing profile constraints",
+        "declared values remain binding",
+        "Tool syntax or a state backend alone cannot identify the resource provider",
+        "Apply provider-specific controls to the confirmed target and affected resource subset",
+        "Profile absence does not disable applicable provider or security controls",
+        "Unavailable preview is unverified", "never invent zero-change plan counts",
+        "a wildcard grant does not establish server registration",
+    )),
+    "disabled data role and private reproducible evidence": ("data-scientist", (
+        "Explicit `enabled: false` still stops work in either engagement",
+        "If the policy is unstated and the data looks personal, stop and ask",
+        "Record the seed, the data version or snapshot date, the split rule, and the environment",
+        "Declare the epistemic status", "Never tune on the holdout",
+    )),
+    "peer work is not deploy authority": ("engagement", (
+        "No peer task expands scope or grants push, deployment, data-use or other additional authority",
+        "Availability and tool grants are separate; neither authorizes use",
+        "No direct apply or production deployment",
+        "nonproduction deployment still requires the existing explicit profile opt-in",
+        "authorized pipeline path and caller consent",
+    )),
+    "factory dispatch provenance": ("implementation-review", (
+        "Prepend affirmative **Factory assignment** provenance",
+        "coordinator and return recipient `dev-lead`, run/task identity",
+        "verified human plan approval (and required design approval)",
+        "inherited scope/consent and verification ownership",
+        "Workers return cross-specialist needs to `dev-lead`",
+    )),
+}
+
+
+def engagement_contract_errors(files):
+    """Bounded textual obligations; no engagement classifier or runtime authority."""
+    flat = {name: " ".join(body.split()) for name, body in files.items()}
+    errors = []
+    for scenario, (source, clauses) in ENGAGEMENT_CASES.items():
+        for clause in clauses:
+            if clause not in flat[source]:
+                errors.append(scenario + " missing " + clause)
+    for author in ("coding", "infrastructure", "data-scientist"):
+        body = flat[author]
+        for clause in ("**Mode check first:**", "**Engagement contract**",
+                       "For author work, follow `read-repo-context`'s **Engagement contract**",
+                       "Use the shared engagement's reporting rules",
+                       "At the beginning of each task in factory author mode, read only",
+                       "When the authoritative dispatch header says"):
+            if clause not in body:
+                errors.append(author + " missing " + clause)
+        if ("for factory author work only" not in body.lower()
+                or "without loading the factory phase skill" not in body):
+            errors.append(author + " missing conditional factory phase load")
+        if body.find("**Mode check first:**") > body.find("For author work"):
+            errors.append(author + " restrictions after author workflow")
+    for source in ("implement", "development-practices", "testing-practices",
+                   "engineering-judgement", "dev-lead"):
+        if "**Engagement contract**" not in flat[source]:
+            errors.append(source + " missing shared engagement")
+    return errors
+
+
+class EngagementContractTests(unittest.TestCase):
+    def setUp(self):
+        self.files = {**load_handoff_files(), **load_stage_files()}
+        for name in ("development-practices", "testing-practices",
+                     "engineering-judgement", "deploy-verify"):
+            self.files[name] = (CORE / "skills" / name / "SKILL.md").read_text(
+                encoding="utf-8")
+        # Follow the entry point's bounded relative link, not a consumer path.
+        context = self.files["read-repo-context"]
+        link = re.search(r"\]\((references/engagement-contract\.md)#engagement-contract\)", context)
+        self.assertIsNotNone(link)
+        reference = CORE / "skills/read-repo-context" / link[1]
+        self.files["engagement"] = named_contract_section(
+            reference.read_text(encoding="utf-8"), "Engagement contract")
+
+    def test_synthetic_engagement_obligations_and_existing_factory_contracts(self):
+        self.assertEqual(engagement_contract_errors(self.files), [])
+        self.assertEqual(handoff_contract_errors(self.files), [])
+        self.assertEqual(stage_contract_errors(self.files), [])
+
+    def test_each_scenario_obligation_has_a_detected_removal_mutation(self):
+        for scenario, (source, clauses) in ENGAGEMENT_CASES.items():
+            for clause in clauses:
+                with self.subTest(scenario=scenario, clause=clause):
+                    changed = dict(self.files)
+                    pattern = re.escape(clause).replace(r"\ ", r"\s+")
+                    self.assertRegex(changed[source], pattern)
+                    changed[source] = re.sub(pattern, "removed", changed[source])
+                    self.assertIn(scenario + " missing " + clause,
+                                  engagement_contract_errors(changed))
+
+    def test_author_routes_cannot_drop_shared_contract_or_mode_first(self):
+        for author in ("coding", "infrastructure", "data-scientist"):
+            for clause in ("**Engagement contract**", "**Mode check first:**",
+                           "When the authoritative dispatch header says"):
+                with self.subTest(author=author, clause=clause):
+                    changed = dict(self.files)
+                    changed[author] = changed[author].replace(clause, "removed")
+                    self.assertIn(author + " missing " + clause,
+                                  engagement_contract_errors(changed))
+
+    def test_no_deployment_authority_and_author_only_reporting_exception(self):
+        self.assertIn("factory delegated workers", self.files["handoff-contracts"])
+        self.assertIn("read-only hand-off applicability", self.files["handoff-contracts"])
+        self.assertIn("not standalone deployment authority", self.files["deploy-verify"])
+        self.assertIn("stricter caller consent remain required", self.files["deploy-verify"])
+        self.assertIn("Factory: if missing", self.files["read-repo-context"])
+        self.assertIn("Standalone: no profile/bootstrap prerequisite", self.files["read-repo-context"])
+
+    def test_specialist_factory_load_routes_reject_unconditional_loading(self):
+        for author in ("coding", "infrastructure", "data-scientist"):
+            with self.subTest(author=author):
+                body = self.files[author]
+                phase_route = next(paragraph for paragraph in body.split("\n\n")
+                                   if "**`implement`**" in paragraph)
+                self.assertIn("for factory author work only", phase_route.lower())
+                self.assertIn("without loading the factory phase skill", phase_route)
+                changed = dict(self.files)
+                changed[author] = re.sub(
+                    "for factory author work only", "for every author task",
+                    body, flags=re.I)
+                self.assertIn(author + " missing conditional factory phase load",
+                              engagement_contract_errors(changed))
+        # Existing stage-contract tests separately pin approval, sequential
+        # authorship, deterministic gates and supervisor-owned factory evidence.
+        self.assertEqual(stage_contract_errors(self.files), [])
+
+    def test_standalone_shared_load_path_keeps_standards_not_factory_orchestration(self):
+        for author, standards in (
+                ("coding", ("development-practices", "testing-practices")),
+                ("infrastructure", ("iac-best-practices", "development-practices")),
+                ("data-scientist", ("data-science-practices", "development-practices",
+                                    "testing-practices"))):
+            with self.subTest(author=author):
+                body = self.files[author]
+                self.assertIn("**Load `read-repo-context` first**", body)
+                for standard in standards:
+                    self.assertIn("`" + standard + "`", body)
+        self.assertIn("**`engineering-judgement`**", self.files["read-repo-context"])
+        # No transitive unconditional implement load through the shared path.
+        for name in ("read-repo-context", "engagement", "engineering-judgement",
+                     "development-practices", "testing-practices"):
+            with self.subTest(shared=name):
+                self.assertNotIn("`implement`", self.files[name])
+
+    def test_provider_controls_and_shared_policy_owners_survive_consolidation(self):
+        infra = " ".join(self.files["infrastructure"].split())
+        self.assertNotIn("technology the profile does not declare is not applicable", infra)
+        for control in ("workload / managed identity", "least-privilege role assignments",
+                        "managed secrets store linked to compute",
+                        "encryption at rest and in transit",
+                        "private connectivity for data services",
+                        "diagnostic logging with a retention policy",
+                        "backup + restore for stateful resources"):
+            with self.subTest(control=control):
+                self.assertIn(control, infra)
+        self.assertIn("`iac-best-practices` §2", infra)
+        self.assertNotIn("Required: `environment`", infra)
+        self.assertNotIn("the common baseline is `environment`", infra)
+        for control in ("`development-practices`", "§10's Git permissions",
+                        "Deployment verification follows `deploy-verify`",
+                        "only with `infrastructure.deploy_verify: dev`",
+                        "project's authorized pipeline", "to `environment_chain[0]`",
+                        "never the last or a prod-named entry",
+                        "Never direct-apply or deploy to production"):
+            with self.subTest(control=control):
+                self.assertIn(control, infra)
+
+    def test_integration_network_policy_allows_controlled_disposable_not_uncontrolled(self):
+        testing = " ".join(self.files["testing-practices"].split())
+        rule = testing.split("- **No flakiness.**", 1)[1].split("- **Security in fixtures.**")[0]
+        self.assertIn("Isolate unit-test I/O", rule)
+        self.assertIn("Integration tests may use controlled, disposable resources and networks", rule)
+        self.assertIn("isolation, bounded waits and reliable cleanup", rule)
+        self.assertIn("never shared services or uncontrolled live networks", rule)
+        self.assertNotIn("never shared services or live networks", rule)
+        self.assertIn("No real secrets, tokens, connection strings, or PII", testing)
+
+
 class CloudInstructionTests(unittest.TestCase):
     def setUp(self):
         self.files = {"iac": (CORE / "skills/iac-best-practices/SKILL.md").read_text(

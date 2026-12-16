@@ -26,6 +26,12 @@ For an engineering lens, [call a fresh peer in `Mode: review`](../flow/review.md
 with the revision to inspect. A skill supplies the rubric; loading it in the
 author's conversation does not create an independent reviewer.
 
+Implementation specialists can also own [standalone adjustments and bounded
+colleague hand-offs](../flow/implement.md#standalone-specialist-work), without
+mandatory factory setup or automatic independent review. Factory assignments
+retain their coordinator and gates; specialist disciplines and safety limits
+apply in both engagements.
+
 ## Which skill answers my question?
 
 | Question or moment | Core skill and use |

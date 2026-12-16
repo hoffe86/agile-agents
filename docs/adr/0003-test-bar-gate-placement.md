@@ -34,6 +34,25 @@ The correction policy was revised to permit additional attempts for
 deterministic failures, while stopping early when the work does not converge.
 The exact retry budget is maintained with the verification procedure.
 
+## Amendment (2026-12-14) — scope the combined gate to factory delivery
+
+The mandatory configured combined gate, fail-fast behavior and bounded
+corrective attempts above apply to factory assignments coordinated by `dev-lead`.
+They remain prerequisites for factory review and verified factory completion.
+
+Standalone specialist work follows the engagement contract in
+[ADR 0009](0009-merge-coding-and-testing-agents.md): authors run task-relevant
+tests and checks, scaled to risk and impact, without automatically requiring the
+factory gate, full suite or independent-review workflow. Explicit applicable
+repository requirements still apply. Report checks performed and any failures
+or unavailable verification; never represent unverified work as verified.
+Independent review, when performed, remains independent of the author.
+
+This avoids imposing factory overhead on every adjustment, at the cost of less
+uniform assurance outside the factory. Requiring the full gate for every
+standalone change was rejected as disproportionate; making verification
+optional by default was rejected because quality claims need evidence.
+
 ## Alternatives considered
 
 - **Review before deterministic checks.** Rejected: reviewers would spend time
@@ -46,4 +65,6 @@ The exact retry budget is maintained with the verification procedure.
 ## References
 
 - ADR 0004 — run-level resource controls
+- [ADR 0009 — factory and standalone specialist engagement contracts](0009-merge-coding-and-testing-agents.md)
+- [ADR 0013 — judgement without bypassing applicable controls](0013-senior-agent-judgement.md)
 - `plugins/agile-agents-core/skills/test-bar-gate/`

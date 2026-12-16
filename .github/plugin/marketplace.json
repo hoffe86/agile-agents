@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Shared marketplace for the Agentic Agile Harness and optional, independently maintained personal tooling.",
-    "version": "0.23.0",
+    "version": "0.24.0",
     "pluginRoot": "./plugins"
   },
   "plugins": [
@@ -14,7 +14,7 @@
       "name": "agile-agents-core",
       "source": "agile-agents-core",
       "description": "RPI orchestration, 12 agents, independent peer review and general evidence contracts. Solutions own technical guidance; personal tooling is optional.",
-      "version": "0.23.0",
+      "version": "0.24.0",
       "category": "development",
       "keywords": [
         "agents",
@@ -48,8 +48,8 @@
         "repo": "hoffe86/agentic-persona",
         "path": "plugins/daily-briefing"
       },
-      "description": "Daily Briefing for Microsoft 365: read-only research and agenda, desktop-first To Do filing with verified details and complete coverage, bounded browser startup where supported, a safe configuration canvas and an optional German podcast.",
-      "version": "0.3.1",
+      "description": "Daily Briefing for Microsoft 365: read-only research and agenda, desktop-first To Do filing with verified details and complete coverage, per-run OneDrive publication, a safe configuration canvas with Microsoft 365 resource pickers and an optional German podcast.",
+      "version": "0.4.0",
       "category": "productivity",
       "keywords": [
         "daily-briefing",

@@ -346,14 +346,15 @@ public sealed class GateSmokeLifetime : IDisposable
             } catch (InvalidOperationException) when (process.HasExited) {
                 // The helper exited between the liveness check and Kill.
             }
+            // Reap the helper first: Darwin reports EPERM for zombie-only groups.
+            if (!process.WaitForExit(2000))
+                throw new TimeoutException("Smoke helper did not stop within 2 seconds.");
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) {
                 // Group ownership survives launcher exit and reparenting.
                 // ESRCH means the group is already gone, not a cleanup failure.
                 if (kill(-processId, 9) != 0 && Marshal.GetLastWin32Error() != 3)
                     throw new Win32Exception(Marshal.GetLastWin32Error());
             }
-            if (!process.WaitForExit(2000))
-                throw new TimeoutException("Smoke helper did not stop within 2 seconds.");
             GateSmokeRendezvous.Delete(readyFile);
             stopped = true;
         }
