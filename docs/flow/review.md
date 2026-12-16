@@ -33,31 +33,21 @@ Mode: review
 Revision: <identity of the content to review>
 ```
 
-Give the peer access to the pinned diff and file versions for a PR or range,
-the index for staged-only review, or the in-scope patches and untracked files
-for a combined review. In the pipeline, reverify before dispatch if the
-content no longer matches Stage 7. The peer loads its diff-review skill and
-`reviewer-read-only-rules`, reports findings for that revision and never fixes
-them. A follow-up in the author's or designer's conversation is not peer review.
-After a fix, `review-lead` dispatches new peers against the reverified revision.
+Supply pinned PR/range content, the index for staged review, or combined patches
+and relevant untracked files. Reverify if content differs from Stage 7.
+Peers load their diff-review skill and `reviewer-read-only-rules`; they report,
+never repair. An author/designer follow-up is not independent review.
+After fixes, `review-lead` dispatches fresh peers against reverified content.
 
-Update direct callers and `ai_copilot.active_agents` lists when upgrading:
-`code-reviewer` → `coding`, `architecture-reviewer` → `architect`, and
-`infrastructure-reviewer` → `infrastructure`. The old names are not aliases.
-Do not just replace the name in a task: send the review header and start a
-fresh invocation. Authoring and reviewing share the discipline's native model
-preference; the skill does not select a model. If a consumer previously
-enabled only a review profile, the shared profile also supports authoring;
-keep the review-mode boundary explicit.
+Callers and `ai_copilot.active_agents` use the discipline names `coding`,
+`architect` and `infrastructure`. Authoring and review share native model
+preferences; skills select no model. Keep `Mode: review` explicit.
 
 ## Done
 
-A finding is not closed because its author says “fixed.” If a correction
-changed source, tests or configuration, the lead first obtains [fresh gate
-results](implement.md#deterministic-test-bar) on that content. The independent
-reviewers then adjudicate the same finding IDs, including disputes. Re-entering
-verification does not reset the deterministic retries or the separate review
-round count.
+After source, test or configuration edits, obtain [fresh gates](implement.md#deterministic-test-bar).
+Independent peers adjudicate the same IDs, including disputes; fixer claims do
+not close findings. Verification resets neither source-fix retries nor review rounds.
 
 A run is Done only when every acceptance criterion is covered by a delivered task
 **and** evidence, the build and tests are green, the verdict is ✅ Approve with no

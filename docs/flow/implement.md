@@ -2,61 +2,48 @@
 
 ## One task at a time
 
-Approved tasks run sequentially in dependency order. For each application or IaC
-task, `dev-lead` either authors it directly — including its tests — or delegates
-to `coding` or `infrastructure`. Analysis, modelling and evaluation always go to
-`data-scientist`.
+Tasks run sequentially in dependency order. `dev-lead` authors approved
+application/IaC tasks and tests or delegates to `coding`/`infrastructure`.
+Analysis, modelling and evaluation always go to `data-scientist`.
 
-The author owns the tests. For application work, map each changed behavior to
-the test that asserts it. For IaC, supply validation **and** the corresponding
-IaC test, or the specific reason no executable test applies. Explain why the
-old assertion was invalid whenever an existing test changes. Never weaken,
-delete or skip tests to get green.
+Map changed application behavior to tests. IaC needs validation **and** IaC
+tests, or a specific reason none applies. Explain every existing-test change;
+never weaken, delete or skip assertions to get green.
 
-A per-task gate checks scope and the evidence appropriate to the task. For
-analysis, that includes the method and result. A
-delegated author returns a hand-off; a direct author records equivalent evidence
-without a worker sentinel. An analysis task may legitimately conclude *no*;
-its rigor is gated, never the direction of its answer.
+The per-task gate checks scope and evidence. Delegates return a hand-off;
+direct authors record equivalent evidence without a worker sentinel.
+Analysis supplies method and result: a rigorous negative answer is valid.
 
 ## Deterministic test bar
 
-Before any reviewer runs, `dev-lead` loads `test-bar-gate` and invokes its
-bundled runner. The runner executes the solution's profile-enabled checks over
-the combined diff, failing fast by default.
-The order is **lint → type-check → unit tests → optional integration, coverage
-and mutation checks → smoke**. Disabled checks are reported as skips. The
-solution supplies the commands; core does not guess from the project language.
+Before review, the lead invokes the loaded `test-bar-gate` runner on combined
+content: **lint → type-check → unit tests → optional integration/coverage/mutation
+→ smoke**, failing fast by default. The solution declares commands; disabled
+checks remain explicit skips.
 
-- Read the recorded reason as well as the exit status. A failing executed
-  check (runner exit `1`) goes back to its author for at most three corrective
-  retries, stopping sooner if a round reduces no failures. A missing executable
-  can also produce runner exit `1` (`command_not_found`, child status `127`);
-  surface the missing tool rather than treating it as a source defect.
-- A missing enabled command in the profile or unresolved startup configuration
-  is a configuration gap (exit `2`); stop rather than spending a source-fix retry.
-- Smoke starts the declared process, probes its configured URL within a fixed
-  deadline, and cleans up the process tree it owns. Reachability is not a test
-  of application behavior. An evidenced *not applicable* is a skip only if it
-  does not conflict with a configured smoke command or URL. A conflict or
-  *undetermined* startup is a configuration gap. Exit `0` alone cannot
-  distinguish pass from skip; read the check records.
-- Gate evidence is tied to the exact content verified; later edits require
-  re-verification.
+- **Exit `1`:** return executed failures to the author, at most three corrective
+  retries; stop sooner if failures do not decrease. `command_not_found` with
+  child status `127` means a missing tool, not a source defect.
+- **Exit `2`:** missing enabled commands or unresolved startup are configuration
+  gaps; stop without spending a source-fix retry.
+- **Smoke:** start the declared process, probe its URL to a fixed deadline and
+  clean up the owned process tree. Reachability is not behavior verification.
+  Evidenced *not applicable* skips only without a conflicting command/URL;
+  conflict or *undetermined* startup blocks.
+- **Evidence:** inspect reasons and per-check records; exit `0` may include skips.
+  Later content edits require re-verification.
 
-The lead does not spend independent reviewer time on a failed required check.
-The [runner contract](../../plugins/agile-agents-core/skills/test-bar-gate/SKILL.md)
-describes its structured results. A declarative IaC-only diff with author-run
-IaC tests can be inapplicable to the bar; infrastructure expressed in a
-general-purpose language still runs it.
+Required failures block review. A declarative IaC-only diff with author-run IaC
+tests can be inapplicable; general-purpose-language IaC still runs the bar.
+See the [runner contract](../../plugins/agile-agents-core/skills/test-bar-gate/SKILL.md).
 
 ### Technical call path
 
 ![The supervisor invokes one platform test-bar runner. It reads the solution profile, executes enabled commands and smoke, and returns structured evidence. The supervisor checks freshness before dispatching independent review.](../assets/technical-test-gate.png)
 
 [Editable technical gate diagram](../assets/technical-test-gate.drawio).
-The diagram uses **this repository's commands** as an example, not commands a
-consumer inherits. The two runner calls are alternatives, not sequential steps:
+The diagram uses harness-checkout commands, not consumer defaults.
+Use one runner:
 
 ```sh
 bash plugins/agile-agents-core/skills/test-bar-gate/scripts/run-gate.sh --profile .github/solution-profile.yaml
@@ -66,44 +53,34 @@ bash plugins/agile-agents-core/skills/test-bar-gate/scripts/run-gate.sh --profil
 pwsh -NoProfile -File plugins/agile-agents-core/skills/test-bar-gate/scripts/run-gate.ps1 -ProfilePath .github/solution-profile.yaml
 ```
 
-These paths are from the **harness checkout**. In an installed plugin, the
-lead resolves `scripts/run-gate.sh` or `scripts/run-gate.ps1` from the loaded
-`test-bar-gate` skill's directory and invokes it from the **consuming repository
-root**, against that repository's profile. It does not expect a copy of core
-under the consumer's `plugins/` directory.
+For installed core, resolve the runner from the **loaded skill directory** and
+invoke it from the **consumer root** against that solution's profile. Do not
+expect a consumer `plugins/` copy.
 
 The [Bash runner](../../plugins/agile-agents-core/skills/test-bar-gate/scripts/run-gate.sh)
-uses `yq`; the [PowerShell runner](../../plugins/agile-agents-core/skills/test-bar-gate/scripts/run-gate.ps1)
-uses `powershell-yaml`. They read the same `quality_gates.test_bar` and
-`testing.smoke` fields. Here they dispatch `python scripts/run-repo-checks.py
-lint`, then `python scripts/run-repo-checks.py unit`, with disabled slots
-reported explicitly. No smoke target is configured here, so startup remains
-unverified. On PowerShell, [`start-smoke.ps1`](../../plugins/agile-agents-core/skills/test-bar-gate/scripts/start-smoke.ps1)
-helps the runner own a configured process tree; it does not replace the HTTP probe.
+uses mikefarah `yq` v4 and `curl`; the
+[PowerShell runner](../../plugins/agile-agents-core/skills/test-bar-gate/scripts/run-gate.ps1)
+uses `powershell-yaml` and requires PowerShell 7.2+ for smoke cleanup.
+Both read `quality_gates.test_bar` and `testing.smoke`. This repository dispatches
+`python scripts/run-repo-checks.py lint`, then `unit`; no smoke target is configured.
+[`start-smoke.ps1`](../../plugins/agile-agents-core/skills/test-bar-gate/scripts/start-smoke.ps1)
+owns the process tree, not the HTTP probe.
 
-The runner emits per-check results to stdout or `COPILOT_EVENT_LOG`. Separately,
-`dev-lead` records the **run-level** outcome with `emit-event.sh` or
-`emit-event.ps1`, compares the verified content to the content being reviewed,
-and decides whether to dispatch `review-lead`. Neither the runner nor the event
-emitter can approve the plan, resolve a review finding or declare the
-requirement delivered. [The gate matrix](index.md#who-enforces-a-gate)
-identifies the owner of those decisions.
+The runner emits per-check results to stdout or `COPILOT_EVENT_LOG`.
+Separately, the lead records run-level outcomes with `emit-event.sh`/`.ps1`,
+checks content identity and decides review readiness. Neither helper approves
+plans, resolves findings or declares Done; see the [gate matrix](index.md#who-enforces-a-gate).
 
 ## Optional deploy-verify
 
-When `infrastructure.deploy_verify: dev` is set, the feature branch is deployed
-through the project's own pipeline to the first non-production environment, to
-catch quota, policy and permission problems a plan cannot. It never targets
-production or the final environment in the chain. The only candidate is
-`environment_chain[0]`; the harness does not search later entries. A
-prod-named first entry stops for human correction. A docs-only change or a
-feature branch whose pipeline cannot reach dev skips with a reason.
+`infrastructure.deploy_verify: dev` uses the project's pipeline for the feature
+revision. Only `environment_chain[0]` is eligible, never production or the final
+stage; a prod-named first entry stops for correction. Docs-only changes or an
+unreachable dev stage skip with a reason; the harness searches no later stage.
 
-The pipeline run must match the feature revision, and the non-mutating preview
-after deployment must show no pending changes. Where authorized application
-telemetry is available, inspect exception and failed-request counts **since
-that deployment** to catch first-use failures. Missing access or measurements
-leave that telemetry step unverified, not passed or failed. Quota, policy or a
-missing role assignment stops deployment verification without a retry.
+Require pipeline success and a post-deploy preview with no pending changes.
+Where authorized, inspect exceptions/failed requests **since deployment**;
+unavailable telemetry stays unverified. Quota, policy or missing-role failures
+stop deployment verification without retry.
 
 Next: [Review and completion](review.md).

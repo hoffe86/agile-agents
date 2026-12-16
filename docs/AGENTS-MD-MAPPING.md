@@ -1,36 +1,11 @@
-# AGENTS.md ↔ solution-profile.yaml — mapping & conventions
+# Generated agent context
 
 ## Why both files exist
 
-We deliberately keep **two** sources of agent configuration:
-
-1. **`solution-profile.yaml`** — the rich, typed, **authoritative** project
-   config. Schema-validated, machine-readable, organised by concern
-   (identity, tech stack, infrastructure, compliance, ai_copilot, …). Every
-   agent in this suite reads it first; `dev-lead` halts at Stage 0 if any
-   required field is missing. Whitepaper §6.3 C5 explicitly **rejects**
-   replacing it with AGENTS.md — typed YAML enables schema validation and
-   richer field semantics that AGENTS.md cannot express.
-
-2. **`AGENTS.md`** — the **portable, vendor-neutral projection** of the
-   profile that other agentic CLIs can consume. Auto-generated from
-   `solution-profile.yaml` + `*.agent.md`. Never edit by hand — every edit
-   would be lost on the next regeneration.
-
-This is the same pattern as `package.json` (rich, typed) ↔ `README.md`
-(human-readable summary): one is the source of truth, the other is a
-distributable view.
-
-## Convergence on AGENTS.md
-
-The cross-vendor [AGENTS.md](https://agents.md) convention emerged in 2025
-as the de-facto portable agent-context file, with first-party support
-landing in Claude Code, Copilot CLI, Cursor compose, and Aider. Generating
-it from our richer profile means a downstream fork is **portable to other
-CLIs without losing our richer model**.
-
-> See `docs/research/sources/stream-e-blogs.md` §"AGENTS.md Convergence"
-> for the cross-vendor adoption evidence.
+- **`.github/solution-profile.yaml`** is the authoritative, typed operational
+  configuration. Agents read it; missing required fields block delivery.
+- **`AGENTS.md`** is its portable, vendor-neutral projection, combined with
+  agent and skill frontmatter. Never edit it by hand.
 
 ## Mapping table
 
@@ -50,96 +25,60 @@ CLIs without losing our richer model**.
 | `eval/` directory presence | `## Cost & evaluation` → Evaluation harness link |
 
 The per-agent description, tools, and sub-agent list come from each
-agent's own YAML frontmatter in `.github/agents/*.agent.md`. The skill
-catalogue comes from each `<skill>/SKILL.md` frontmatter.
+agent's YAML frontmatter; the skill catalog comes from `<skill>/SKILL.md`.
+The [generation guide](../plugins/agile-agents-core/skills/solution-profile-interview/references/generation.md)
+defines source-directory selection.
 
 ## Re-generation policy
 
-The implementations and template ship inside the
-[`solution-profile-interview` skill](../plugins/agile-agents-core/skills/solution-profile-interview/).
-The repository's `scripts/generate-agents-md.ps1` and `.sh` are thin compatibility
-wrappers, not symlinks or independent copies. Existing GitHub workflow commands
-and path filters still cover the bundled skill resources.
+Implementations and template belong to
+[`solution-profile-interview`](../plugins/agile-agents-core/skills/solution-profile-interview/);
+this repository's `.ps1` and `.sh` scripts are thin wrappers.
+For consumers, resolve the loaded skill's script and pass `-RepoRoot` /
+`--repo-root` for the checkout, never the installed plugin.
+The [generation guide](../plugins/agile-agents-core/skills/solution-profile-interview/references/generation.md)
+covers runtimes, explicit paths and source selection.
 
-In a consuming solution, invoke the loaded skill's script with `-RepoRoot` /
-`--repo-root` pointing at that checkout. See the bundled
-[generation guide](../plugins/agile-agents-core/skills/solution-profile-interview/references/generation.md)
-for runtime requirements, source-directory selection and explicit paths.
-Do not resolve consumer files relative to the installed plugin.
+Bootstrap approval and canvas Save cover both profile and derived guidance.
+Hand-maintained instructions are never overwritten. Generation failure is
+reported; the canvas keeps the saved profile and offers a retry.
 
-Bootstrapper includes generation in profile-write approval and runs it after
-the write. Canvas Save approves both writes and uses the same bundled generator.
-An existing hand-maintained `AGENTS.md` is never overwritten; failures must be
-reported rather than claiming synchronization. Canvas retains the saved profile
-and offers a retry if generation fails.
+Regenerate after profile, agent-frontmatter or skill-frontmatter changes.
+From this repository, use one runner:
 
-- **Run after every edit** to `solution-profile.yaml`, any `*.agent.md`
-  frontmatter, or any `SKILL.md` frontmatter:
+```powershell
+./scripts/generate-agents-md.ps1
+```
 
-  ```powershell
-  ./scripts/generate-agents-md.ps1
-  ```
+```bash
+./scripts/generate-agents-md.sh
+```
 
-  ```bash
-  ./scripts/generate-agents-md.sh
-  ```
-
-- **Optional CI check** (recommended for downstream forks): run the
-  generator normally and then `git diff --exit-code AGENTS.md` — fail
-  the build if AGENTS.md drifts from the profile. This is a
-  copy-paste-ready GitHub Actions step:
-
-  ```yaml
-  - name: AGENTS.md is in sync with profile
-    run: |
-      ./scripts/generate-agents-md.sh
-      git diff --exit-code AGENTS.md
-  ```
-
-- The generator is **deterministic**: identical inputs produce
-  byte-identical output (agents and skills sorted alphabetically,
-  timestamp date-only UTC). No cache invalidation needed.
+Agents and skills are sorted alphabetically; the generated date is UTC.
 
 ## Compatibility notes
 
-| CLI | Honours `AGENTS.md` | Honours `*.agent.md` directly | Notes |
-|-----|---------------------|-------------------------------|-------|
-| Copilot CLI | ✓ | ✓ (primary) | Reads `.github/agents/*.agent.md` first; AGENTS.md is supplementary context. |
-| Claude Code | ✓ (primary) | ✗ | Treats AGENTS.md as the canonical agent-context file. |
-| Cursor compose | ✓ | ✗ | Loads AGENTS.md when present in repo root. |
-| Aider | ✓ (best-effort) | ✗ | Reads AGENTS.md alongside its own conventions file. |
-| Other / unknown | gracefully ignores | gracefully ignores | The file is plain markdown — no breakage. |
+The [AGENTS.md convention](https://agents.md) provides portable context where
+supported. It does not replace native agent definitions, prove automatic
+loading or register tools. Client support and delivery remain host-specific.
 
 ## What goes where (decision guide)
 
-- **Add a new typed field, a constraint, or anything a script needs to
-  read** → `solution-profile.yaml` (extend the schema; document in
-  comments).
-- **Change agent prose, descriptions, or sentinel-block conventions** →
-  edit the relevant `*.agent.md` file or `SKILL.md`; AGENTS.md picks it
-  up on next regeneration.
-- **Want to add a new vendor-neutral hint** that has no place in the
-  typed profile → extend the skill's `references/agents-md-template.md`
-  (and document the new token in its `## Tokens` section).
-- **Never** hand-edit `AGENTS.md` — your changes will be lost.
+- Typed operational facts and constraints: profile and its schema/comments.
+- Role prose and hand-off contracts: the owning agent or skill.
+- Portable hints without a profile field: the skill's
+  `references/agents-md-template.md`; document new tokens in `## Tokens`.
+- Generated output: regenerate, never hand-edit.
 
 ## Out-of-scope for the generator
 
-- Skill conformance and upstream synchronization are not generator
-  responsibilities. [The upstream index](../plugins/VENDORED.md) identifies
-  vendored content; the generator does not update it.
+Skill conformance and upstream synchronization are separate.
+The generator does not update [vendored content](../plugins/VENDORED.md).
 
-## Status: adopted & CI-enforced (2026-05-08)
+## CI synchronization
 
-`AGENTS.md` is now committed at the template repo's (simulated) root —
-[`AGENTS.md`](../AGENTS.md) — and kept in sync by the
-[`agents-md-sync`](../.github/workflows/agents-md-sync.yml) GitHub
-Actions workflow. The workflow re-runs `generate-agents-md.ps1` on every
-push / PR that touches `solution-profile.yaml`, any `*.agent.md`, any
-`SKILL.md`, or the generator scripts, then fails the build if
-`git diff --exit-code AGENTS.md` reports drift. A
-`workflow_dispatch` trigger is available for manual regeneration.
-
-This means the **copy-paste CI snippet above is no longer optional for
-this repo** — it is wired up. Downstream forks should keep the same
-workflow when they adopt the suite.
+The [sync workflow](../.github/workflows/agents-md-sync.yml) checks the committed
+[root guidance](../AGENTS.md) when profile, definitions or generator sources
+change. It rejects drift except for the generated-date line, checks Bash and
+PowerShell parity, audits references and supports manual dispatch.
+Downstream repositories can apply the same regeneration-and-diff check.
