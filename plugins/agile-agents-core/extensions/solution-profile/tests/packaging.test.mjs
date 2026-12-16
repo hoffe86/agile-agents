@@ -6,8 +6,11 @@ import { runInNewContext } from "node:vm";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { commands, unavailableReason } from "../commands.mjs";
-import { createChoiceControl } from "../choice-control.mjs";
+import { commands } from "../domain/commands.mjs";
+import { createChoiceControl } from "../ui/choice-control.mjs";
+import { createControl } from "../ui/controls.mjs";
+import { createApiClient } from "../services/api-client.mjs";
+import { createProfileViewModel } from "../ui/profile-view-model.mjs";
 
 // Only the host SDK boundary is replaced; copied plugin code, YAML and generators run unchanged.
 const sdk = `data:text/javascript,${encodeURIComponent(`
@@ -38,9 +41,9 @@ infrastructure: { deploy_verify: "off" }
 `;
 
 test("the Commands toolbar button is icon-only and retains its accessible label", async () => {
-    const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
-    const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
-    const button = html.match(/<button id="commands"[^>]*>[\s\S]*?<\/button>/)?.[0];
+    const html = await fs.readFile(new URL("../ui/index.html", import.meta.url), "utf8");
+    const css = await fs.readFile(new URL("../ui/style.css", import.meta.url), "utf8");
+    const button = html.match(/<fluent-button id="commands"[^>]*>[\s\S]*?<\/fluent-button>/)?.[0];
     assert.ok(button);
     assert.match(button, /aria-label="Commands"/);
     assert.match(button, /title="Commands"/);
@@ -49,13 +52,66 @@ test("the Commands toolbar button is icon-only and retains its accessible label"
     assert.match(css, /#commands\s*\{[^}]*width:\s*44px\s*;/);
 });
 
-test("the field search reserves space for its non-interactive icon", async () => {
-    const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
-    const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
-    assert.match(html, /<label class="search" for="search">[\s\S]*?<svg\b[^>]*aria-hidden="true"[\s\S]*?<input id="search"/);
-    assert.match(css, /\.search\s*\{[^}]*position:\s*relative\s*;/);
-    assert.match(css, /\.search svg\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;/);
-    assert.match(css, /\.search input\[type="search"\]\s*\{[^}]*padding-inline-start:\s*38px;/);
+test("the field search uses the Fluent start slot for its non-interactive icon", async () => {
+    const html = await fs.readFile(new URL("../ui/index.html", import.meta.url), "utf8");
+    const css = await fs.readFile(new URL("../ui/style.css", import.meta.url), "utf8");
+    assert.match(html, /<label class="search" for="search">[\s\S]*?<fluent-text-input id="search"[\s\S]*?<svg slot="start"[^>]*aria-hidden="true"/);
+    assert.match(css, /\.search svg\s*\{[^}]*pointer-events:\s*none;/);
+    assert.doesNotMatch(css, /\.search fluent-text-input\s*\{[^}]*padding-inline-start:/);
+});
+
+test("canvas themes follow host root/body modes before the system preference and notify the editor", async () => {
+    const source = await fs.readFile(new URL("../../../../../scripts/solution-profile-canvas/fluent-entry.mjs", import.meta.url), "utf8");
+    const themes = [];
+    const events = [];
+    const observed = [];
+    const media = { matches: false, addEventListener(_name, listener) { this.change = listener; } };
+    const root = { dataset: {}, style: {}, dispatchEvent(event) { events.push(event.type); } };
+    const body = { dataset: {} };
+    const theme = name => new Proxy({ name }, { get: (target, key) => target[key] ?? `${name}-${key}` });
+    let update;
+    await runInNewContext(source.replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, ""), {
+        document: { documentElement: root, body },
+        matchMedia: () => media,
+        setTheme: theme => themes.push(theme),
+        webLightTheme: theme("light"), webDarkTheme: theme("dark"),
+        Event,
+        MutationObserver: class {
+            constructor(listener) { update = listener; }
+            observe(node, options) {
+                observed.push(node);
+                assert.deepEqual([...options.attributeFilter], ["data-color-mode"]);
+            }
+        },
+    });
+    assert.deepEqual(observed, [root, body]);
+    assert.equal(themes.at(-1).name, "light");
+    assert.equal(root.style.colorScheme, "light");
+    assert.equal(events.at(-1), "profile-theme-change");
+    assert.equal(themes.at(-1).colorNeutralBackground1, "var(--background-color-default, light-colorNeutralBackground1)");
+    assert.equal(themes.at(-1).colorNeutralForeground1, "var(--text-color-default, light-colorNeutralForeground1)");
+    assert.equal(themes.at(-1).fontFamilyBase, "var(--font-sans, light-fontFamilyBase)");
+    media.matches = true;
+    media.change();
+    assert.equal(themes.at(-1).name, "dark");
+    root.dataset.colorMode = "light";
+    update();
+    assert.equal(themes.at(-1).name, "light");
+    assert.equal(root.style.colorScheme, "light");
+    root.dataset.colorMode = "dark";
+    media.matches = false;
+    media.change();
+    assert.equal(themes.at(-1).name, "dark");
+    assert.equal(themes.at(-1).colorNeutralBackground1, "var(--background-color-default, dark-colorNeutralBackground1)");
+    delete root.dataset.colorMode;
+    body.dataset.colorMode = "dark";
+    update();
+    assert.equal(themes.at(-1).name, "dark");
+    assert.equal(root.style.colorScheme, "dark");
+    assert.equal(events.length, themes.length);
+    delete body.dataset.colorMode;
+    update();
+    assert.equal(themes.at(-1).name, "light");
 });
 
 async function fixture(t, { restore = false, prepare } = {}) {
@@ -113,7 +169,7 @@ async function fixture(t, { restore = false, prepare } = {}) {
     };
 }
 
-test("the installed canvas serves Monaco and its assets locally under the restrictive policy", async t => {
+test("the installed canvas serves Fluent and Monaco locally under the restrictive policy", async t => {
     const { open } = await fixture(t);
     const panel = await open("monaco-assets");
     const origin = new URL(panel.url).origin;
@@ -123,39 +179,74 @@ test("the installed canvas serves Monaco and its assets locally under the restri
     assert.match(policy, /worker-src 'self'/);
     assert.match(policy, /script-src 'self'/);
     for (const [file, type] of [
-        ["monaco.js", "text/javascript"], ["monaco-worker.js", "text/javascript"],
-        ["monaco.css", "text/css"], ["monaco-codicon.ttf", "font/ttf"],
+        ["ui/view.mjs", "text/javascript"], ["ui/profile-view-model.mjs", "text/javascript"],
+        ["domain/commands.mjs", "text/javascript"], ["services/api-client.mjs", "text/javascript"],
+        ["vendor/fluent.js", "text/javascript"], ["ui/controls.mjs", "text/javascript"],
+        ["vendor/monaco.js", "text/javascript"], ["vendor/monaco-worker.js", "text/javascript"],
+        ["vendor/monaco.css", "text/css"], ["vendor/monaco-codicon.ttf", "font/ttf"],
     ]) {
         const response = await fetch(`${origin}/${file}`);
         assert.equal(response.status, 200, file);
         assert.match(response.headers.get("content-type"), new RegExp(`^${type}`));
         const content = Buffer.from(await response.arrayBuffer());
         assert.ok(content.byteLength > 0, file);
-        if (file === "monaco.js") {
+        if (file === "vendor/monaco.js") {
             const versions = [...content.toString().matchAll(/@license DOMPurify (\d+)\.(\d+)\.(\d+)/g)];
             assert.equal(versions.length, 1, "the shipped bundle must contain one DOMPurify version");
             const [, major, minor] = versions[0].map(Number);
             assert.ok(major > 3 || (major === 3 && minor >= 5), "DOMPurify must be at least 3.5.0");
         }
     }
-    assert.equal((await fetch(`${origin}/monaco.LICENSE`)).status, 401);
+    assert.equal((await fetch(`${origin}/vendor/monaco.LICENSE`)).status, 401);
+    assert.equal((await fetch(`${origin}/vendor/fluent.LICENSE`)).status, 401);
+    assert.equal((await fetch(`${origin}/services/draft-store.mjs`)).status, 401);
+    assert.equal((await fetch(`${origin}/domain/profile.mjs`)).status, 401);
+    const notices = await fs.readFile(new URL("../vendor/fluent.LICENSE", import.meta.url), "utf8");
+    for (const dependency of ["@fluentui/web-components", "@microsoft/fast-element", "@fluentui/tokens", "tslib"])
+        assert.ok(notices.includes(dependency), dependency);
 });
 
-test("the installed client edits items and keeps YAML changes in the session draft", async t => {
-    const legacy = `${valid.replace('location: "docs/"', 'location: "docs/", platform: in-repo')
-        .replace("primary_languages:", "frameworks: [one, two], primary_languages:")
-        .replace("project_name: consumer", 'project_name: consumer, codename: ""')}engagement_context:\n  preserve: "needed value"\n  remove: "not needed"\n`;
+test("the installed HTML entry and its browser module and worker links resolve through public routes", async t => {
+    const { open } = await fixture(t);
+    const { origin } = new URL((await open("browser-module-links")).url);
+    const html = await (await fetch(origin)).text();
+    const entries = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)];
+    assert.ok(entries.length, "the page must load its browser entry point");
+    const pending = entries.map(([, specifier]) => new URL(specifier, origin));
+    const visited = new Set();
+    for (const url of pending) {
+        if (visited.has(url.href)) continue;
+        visited.add(url.href);
+        assert.equal(url.origin, origin, "browser dependencies must remain local");
+        const response = await fetch(url);
+        assert.equal(response.status, 200, url.pathname);
+        assert.match(response.headers.get("content-type"), /^text\/javascript/, url.pathname);
+        const source = await response.text();
+        const links = [
+            ...source.matchAll(/^\s*(?:import|export)\s+(?:[^;"'\r\n]+\s+from\s+)?["']([^"']+)["']/gm),
+            ...source.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g),
+            ...source.matchAll(/\bnew Worker\(\s*new URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url\s*\)/g),
+        ];
+        pending.push(...links.map(([, specifier]) => new URL(specifier, url)));
+    }
+});
+
+const clientProfile = `${valid.replace('location: "docs/"', 'location: "docs/", platform: in-repo')
+    .replace("primary_languages:", "frameworks: [one, two], primary_languages:")
+    .replace("project_name: consumer", 'project_name: consumer, codename: ""')}engagement_context:\n  preserve: "needed value"\n  remove: "not needed"\n`;
+
+async function clientFixture(t, text = clientProfile) {
     const { consumer, open } = await fixture(t, {
         prepare: async ({ consumer }) => {
             await fs.mkdir(path.join(consumer, ".github"));
-            await fs.writeFile(path.join(consumer, ".github/solution-profile.yaml"), legacy);
+            await fs.writeFile(path.join(consumer, ".github/solution-profile.yaml"), text);
         },
     });
     const panel = await open("cleanup-journey");
     const address = new URL(panel.url);
     const [appResponse, pageResponse, choiceResponse] = await Promise.all([
-        fetch(`${address.origin}/app.js`), fetch(`${address.origin}/`),
-        fetch(`${address.origin}/choice-control.mjs`),
+        fetch(`${address.origin}/ui/view.mjs`), fetch(`${address.origin}/`),
+        fetch(`${address.origin}/ui/choice-control.mjs`),
     ]);
     assert.equal(appResponse.status, 200);
     assert.equal(pageResponse.status, 200);
@@ -167,11 +258,12 @@ test("the installed client edits items and keeps YAML changes in the session dra
     let activeElement;
     const setConnected = (node, connected) => {
         node.isConnected = connected;
+        if (!connected && activeElement === node) activeElement = document.body;
         node.children.forEach(child => setConnected(child, connected));
     };
     const matches = (node, selector) => selector.split(",").some(part => {
         const query = part.trim();
-        const tag = query.match(/^[a-z]+/i)?.[0];
+        const tag = query.match(/^[a-z][a-z-]*/i)?.[0];
         if (tag && node.tagName !== tag.toUpperCase()) return false;
         if ([...query.matchAll(/\.([\w-]+)/g)].some(([, name]) => !node.classList.contains(name))) return false;
         for (const [, name, expected] of query.matchAll(/\[([\w-]+)(?:=["']?([^"'\]]+)["']?)?\]/g)) {
@@ -187,9 +279,10 @@ test("the installed client edits items and keeps YAML changes in the session dra
     const makeNode = tag => {
         const attributes = new Map();
         const classes = new Set();
+        let disabled = false;
         const node = {
             tagName: tag.toUpperCase(), dataset: {}, children: [], style: {}, events: {}, isConnected: false,
-            disabled: false, value: "", checked: false, open: false, hidden: false,
+            value: tag === "fluent-text-input" ? undefined : "", checked: false, open: false, hidden: false,
             scrollWidth: 0, clientWidth: 0, offsetWidth: 0,
             classList: {
                 add: (...names) => names.forEach(name => classes.add(name)),
@@ -203,12 +296,50 @@ test("the installed client edits items and keeps YAML changes in the session dra
             get className() { return [...classes].join(" "); },
             set className(value) { classes.clear(); value.split(/\s+/).filter(Boolean).forEach(name => classes.add(name)); },
             get childElementCount() { return this.children.length; },
+            get parentElement() { return this.parentNode; },
+            get previousElementSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) - 1]; },
+            get nextElementSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) + 1]; },
+            get tabIndex() { return Number(attributes.get("tabindex") ?? 0); },
+            set tabIndex(value) { attributes.set("tabindex", String(value)); },
+            get disabled() { return disabled; },
+            set disabled(value) {
+                if (disabled === value) return;
+                disabled = value;
+                if (value && activeElement === this) activeElement = document.body;
+                if (this.tagName === "FLUENT-BUTTON") {
+                    if (value) attributes.delete("tabindex");
+                    else this.tabIndex = 0;
+                }
+            },
+            contains(child) { return this === child || this.children.some(node => node.contains(child)); },
             append(...children) {
                 for (const child of children) {
+                    child.remove();
                     child.parentNode = this;
                     setConnected(child, this.isConnected);
                     this.children.push(child);
                 }
+            },
+            remove() {
+                if (this.parentNode) {
+                    this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1);
+                    this.parentNode = undefined;
+                    setConnected(this, false);
+                }
+            },
+            before(node) {
+                const parent = this.parentNode;
+                node.remove();
+                parent.children.splice(parent.children.indexOf(this), 0, node);
+                node.parentNode = parent;
+                setConnected(node, parent.isConnected);
+            },
+            after(node) {
+                const parent = this.parentNode;
+                node.remove();
+                parent.children.splice(parent.children.indexOf(this) + 1, 0, node);
+                node.parentNode = parent;
+                setConnected(node, parent.isConnected);
             },
             replaceChildren(...children) {
                 this.children.forEach(child => { child.parentNode = undefined; setConnected(child, false); });
@@ -222,7 +353,10 @@ test("the installed client edits items and keeps YAML changes in the session dra
                 return descendants(this).filter(child => child.isConnected && matches(child, selector));
             },
             querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
-            setAttribute(name, value) { attributes.set(name, String(value)); },
+            setAttribute(name, value) {
+                attributes.set(name, String(value));
+                if (name === "value" && this.tagName === "FLUENT-TEXT-INPUT") this.value = String(value);
+            },
             removeAttribute(name) { attributes.delete(name); },
             getAttribute(name) {
                 if (attributes.has(name)) return attributes.get(name);
@@ -231,7 +365,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
                 }
                 return this[name] === undefined ? undefined : String(this[name]);
             },
-            focus() { activeElement = this; },
+            focus() { if (!this.disabled) activeElement = this; },
             showModal() { this.open = true; },
             close() { this.open = false; },
             reset() {},
@@ -239,16 +373,24 @@ test("the installed client edits items and keeps YAML changes in the session dra
         allNodes.add(node);
         return node;
     };
-    const nodes = Object.fromEntries(ids.map(id => [id, Object.assign(makeNode("div"), { id, isConnected: true })]));
-    Object.assign(nodes.save, { tagName: "BUTTON", dataset: { action: "save" } });
-    Object.assign(nodes["apply-yaml"], { tagName: "BUTTON", dataset: { action: "apply-yaml" } });
+    const tagsById = new Map([...page.matchAll(/<([\w-]+)\b[^>]*\bid="([^"]+)"/g)].map(([, tag, id]) => [id, tag]));
+    const nodes = Object.fromEntries(ids.map(id => [id, Object.assign(makeNode(tagsById.get(id)), { id, isConnected: true })]));
+    for (const [, attributes] of page.matchAll(/<fluent-text-input\b([^>]*)>/g)) {
+        const id = attributes.match(/\bid="([^"]+)"/)?.[1];
+        const value = attributes.match(/\bvalue="([^"]*)"/)?.[1];
+        if (id && value !== undefined) nodes[id].setAttribute("value", value);
+    }
+    for (const [, id, action] of page.matchAll(/id="([^"]+)"[^>]*data-action="([^"]+)"/g))
+        nodes[id].dataset.action = action;
     const toolbar = makeNode("header");
     toolbar.className = "toolbar-shell";
     toolbar.isConnected = true;
     const document = {
-        activeElement,
-        documentElement: { style: {} },
-        getElementById: id => nodes[id] ?? Object.assign(makeNode("div"), { id, isConnected: true }),
+        get activeElement() { return activeElement; },
+        set activeElement(value) { activeElement = value; },
+        body: Object.assign(makeNode("body"), { isConnected: true }),
+        documentElement: { style: {}, addEventListener(name, handler) { handlers.set(`root:${name}`, handler); } },
+        getElementById: id => nodes[id] ?? [...allNodes].find(node => node.id === id && node.isConnected) ?? null,
         createElement: makeNode,
         querySelector(selector) {
             if (selector === ".toolbar-shell") return toolbar;
@@ -257,74 +399,95 @@ test("the installed client edits items and keeps YAML changes in the session dra
         querySelectorAll: selector => [...allNodes].filter(node => node.isConnected && matches(node, selector)),
         addEventListener() {},
     };
-    let editorText;
-    let onEditorChange;
-    let editorOptions;
-    let failEditorLoad = true;
-    let confirmReload = false;
+    nodes["disk-panel"].append(makeNode("summary"));
+    const editor = { failLoad: true, colorMode: "dark" };
+    const initialState = await request(panel.url, "state");
+    let firstState = true;
+    const frames = [() => { nodes.yaml.value = ""; }];
     const context = {
-        commands, unavailableReason, createChoiceControl, document, location: address,
+        commands, createChoiceControl, createControl, createProfileViewModel, document, location: address,
+        createApiClient: token => createApiClient(token, (...args) => context.fetch(...args)),
+        getColorMode: () => editor.colorMode, themeChangeEvent: "profile-theme-change",
         sessionStorage: { getItem() { return null; }, setItem() {} },
         window: { addEventListener(name, handler) { handlers.set(`window:${name}`, handler); } },
-        fetch: (url, options) => fetch(new URL(url, address), options),
+        fetch: (url, options) => {
+            if (url === "/api/state" && firstState) {
+                firstState = false;
+                return Promise.resolve({ ok: true, json: async () => initialState });
+            }
+            return fetch(new URL(url, address), options);
+        },
         AbortSignal,
         CSS: { escape: value => value },
         ResizeObserver: class { observe() {} },
         getComputedStyle: () => ({ columnGap: "0px" }),
-        requestAnimationFrame: () => 0,
+        requestAnimationFrame: callback => frames.push(callback),
+        setTimeout,
         cancelAnimationFrame() {},
-        confirm: () => confirmReload,
+        confirm: () => false,
         Event: class { constructor(type) { this.type = type; } },
         matchMedia: () => ({ matches: false, addEventListener() {} }),
         loadMonaco: async () => {
-            if (failEditorLoad) throw new Error("Editor unavailable");
+            if (editor.failLoad) throw new Error("Editor unavailable");
             return { editor: {
             create(_node, options) {
-                editorOptions = options;
-                editorText = options.value;
+                editor.options = options;
+                editor.text = options.value;
                 return {
-                    getValue: () => editorText,
-                    setValue(value) { editorText = value; onEditorChange(); },
-                    onDidChangeModelContent(handler) { onEditorChange = handler; },
+                    getValue: () => editor.text,
+                    setValue(value) { editor.text = value; editor.change(); },
+                    onDidChangeModelContent(handler) { editor.change = handler; },
                     updateOptions() {},
                     layout() {},
                 };
             },
-            setTheme() {},
+            setTheme(value) { editor.theme = value; },
             } };
         },
     };
     document.activeElement = nodes["review-unused-fields"];
-    const client = app.replace(/^import \{ commands, unavailableReason \} from "\.\/commands\.mjs";\s*/, "")
-        .replace(/^import \{ createChoiceControl \} from "\.\/choice-control\.mjs";\s*/, "")
-        .replace('import("./monaco.js")', "loadMonaco()");
-    await runInNewContext(`(async () => { ${client}\nglobalThis.runCommand = runCommand; })()`, context);
+    const client = app.replace(/^import .+;\r?\n/gm, "")
+        .replace('import("../vendor/monaco.js")', "loadMonaco()");
+    const running = runInNewContext(`(async () => { ${client}\nglobalThis.runCommand = runCommand; })()`, context);
+    await new Promise(setImmediate);
+    frames.splice(0).forEach(callback => callback());
+    await running;
+    return { consumer, panel, nodes, handlers, document, context, editor };
+}
 
+test("the client waits for Fluent connection before loading YAML and keeps one tab stop", async t => {
+    const { nodes, handlers, context } = await clientFixture(t);
+    assert.equal(nodes.search.value, "", "Fluent search must start with an explicit empty value");
+    assert.equal(nodes.yaml.value, clientProfile, "the initial Fluent frame must not erase the loaded draft");
+    assert.ok(nodes.fields.childElementCount > 0, nodes.error.textContent);
     const assertStartupWarning = () => assert.ok(nodes.issues.children.some(item =>
         item.textContent.includes("testing.smoke — Startup is not verified.")));
     assertStartupWarning();
     assert.equal(nodes["cleanup-notice"].hidden, false);
     assert.match(nodes["cleanup-notice-message"].textContent, /preserve anything you still need before selecting fields to remove/);
     assert.doesNotMatch(nodes["cleanup-notice-message"].textContent, /not used by the plugin/);
-    assert.equal((await request(panel.url, "state")).fields.filter(field => field.outOfTemplate).length, 2);
-
     const tabs = nodes.fields.querySelectorAll("[role=tab]");
     const alternateTab = tabs.find(tab => tab.getAttribute("aria-selected") !== "true");
     assert.ok(alternateTab, "fixture should expose multiple profile tabs");
     handlers.get("fields:click")({ target: { closest: () => alternateTab } });
     assert.ok(nodes.fields.querySelectorAll("[role=tab]").some(tab =>
         tab.dataset.tab === alternateTab.dataset.tab && tab.getAttribute("aria-selected") === "true"));
+    await context.runCommand("compare");
+    assert.equal(nodes.fields.querySelectorAll("[role=tab]").filter(tab => tab.tabIndex === 0).length, 1);
     assertStartupWarning();
     nodes.search.value = "solution_context.solution_type";
     handlers.get("search:input")();
     assertStartupWarning();
     assert.equal(nodes["cleanup-notice"].hidden, false);
     assert.match(nodes["cleanup-notice-message"].textContent, /2 profile fields are outside the current template/);
+});
 
+test("cleanup removes only selected fields and restores its opener", async t => {
+    const { panel, nodes, handlers, document } = await clientFixture(t);
     nodes["review-unused-fields"].focus();
     await handlers.get("review-unused-fields:click")();
     assert.equal(nodes["cleanup-dialog"].open, true);
-    const checkboxes = nodes["cleanup-list"].querySelectorAll("input[type=checkbox]");
+    const checkboxes = nodes["cleanup-list"].querySelectorAll("fluent-checkbox");
     assert.equal(checkboxes.length, 2);
     assert.equal(checkboxes.some(box => box.checked), false);
     assert.equal(nodes["confirm-cleanup"].disabled, true);
@@ -335,16 +498,28 @@ test("the installed client edits items and keeps YAML changes in the session dra
     await handlers.get("cleanup-form:submit")({ preventDefault() {} });
 
     assert.equal(nodes["cleanup-dialog"].open, false, nodes.error.textContent);
-    assert.equal(activeElement, nodes["review-unused-fields"]);
+    assert.equal(document.activeElement, nodes["review-unused-fields"]);
     const updated = await request(panel.url, "state");
     assert.equal(updated.text.includes('preserve: "needed value"'), true);
     assert.equal(updated.text.includes('remove: "not needed"'), false);
     assert.equal(updated.dirty, true);
-    assertStartupWarning();
     assert.equal(nodes["cleanup-notice"].hidden, false);
     assert.match(nodes["cleanup-notice-message"].textContent, /1 profile field is outside the current template/);
     assert.equal(updated.fields.filter(field => field.outOfTemplate).length, 1);
+    nodes["review-unused-fields"].focus();
+    await handlers.get("review-unused-fields:click")();
+    const remaining = nodes["cleanup-list"].querySelectorAll("fluent-checkbox");
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].checked, false);
+    remaining[0].checked = true;
+    handlers.get("cleanup-list:change")();
+    await handlers.get("cleanup-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["cleanup-notice"].hidden, true);
+    assert.equal((await request(panel.url, "state")).fields.filter(field => field.outOfTemplate).length, 0);
+});
 
+test("pending custom choices block Save and survive search until resolved or discarded", async t => {
+    const { consumer, panel, nodes, handlers, context } = await clientFixture(t);
     nodes.search.value = "documentation.platform";
     handlers.get("search:input")();
     let choice = nodes.fields.querySelector(".choice-select");
@@ -362,13 +537,14 @@ test("the installed client edits items and keeps YAML changes in the session dra
     await context.runCommand("changes");
     assert.equal(nodes["changes-view"].hidden, true);
     let customInput = nodes.fields.querySelector(".choice-input");
+    assert.equal(customInput.tagName, "FLUENT-TEXT-INPUT");
     customInput.value = "bad\u0085value";
     customInput.events.input();
     customInput.events.change();
     assert.equal(customInput.getAttribute("aria-invalid"), "true");
     assert.equal(nodes.save.disabled, true);
     await handlers.get("save-form:submit")({ preventDefault() {} });
-    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), clientProfile);
     nodes.search.value = "identity.project_name";
     handlers.get("search:input")();
     assert.equal(nodes.save.disabled, true);
@@ -398,23 +574,111 @@ test("the installed client edits items and keeps YAML changes in the session dra
     choice.value = "__custom__";
     choice.events.change();
     assert.equal(nodes.save.disabled, true);
-    confirmReload = true;
+    context.confirm = () => true;
     await context.runCommand("reload-view");
-    confirmReload = false;
     assert.equal(nodes.save.disabled, false);
     assert.equal((await request(panel.url, "state")).fields.find(field => field.key === "documentation.platform").value, "in-repo");
+});
 
-    nodes["review-unused-fields"].focus();
-    await handlers.get("review-unused-fields:click")();
-    const remaining = nodes["cleanup-list"].querySelectorAll("input[type=checkbox]");
-    assert.equal(remaining.length, 1);
-    assert.equal(remaining[0].checked, false);
-    remaining[0].checked = true;
-    handlers.get("cleanup-list:change")();
-    await handlers.get("cleanup-form:submit")({ preventDefault() {} });
-    assert.equal(nodes["cleanup-notice"].hidden, true);
-    assert.equal((await request(panel.url, "state")).fields.filter(field => field.outOfTemplate).length, 0);
+test("structured edits restore the replaced select and retain the tab roving index", async t => {
+    const { nodes, document, panel } = await clientFixture(t);
+    const control = document.getElementById("field-identity.lifecycle_stage");
+    control.focus();
+    control.value = "production";
+    await control.events.change();
+    assert.notEqual(document.activeElement, control);
+    assert.equal(document.activeElement.id, control.id);
+    assert.equal(document.activeElement.value, "production");
+    assert.equal(document.activeElement.isConnected, true);
+    assert.equal(nodes.fields.querySelectorAll("[role=tab]").filter(tab => tab.tabIndex === 0).length, 1);
+    assert.equal((await request(panel.url, "state")).fields.find(field => field.key === "identity.lifecycle_stage").value, "production");
+});
 
+test("a field update preserves the next Tab target instead of returning to the changed input", async t => {
+    const { document } = await clientFixture(t);
+    const control = document.getElementById("field-identity.codename");
+    const next = document.getElementById("field-identity.lifecycle_stage-help");
+    control.value = "new codename";
+    control.focus();
+    const changing = control.events.change();
+    next.focus();
+    await changing;
+    assert.equal(document.activeElement.id, next.id);
+    assert.equal(document.activeElement.isConnected, true);
+});
+
+test("an in-flight field update does not steal focus moved outside the fields", async t => {
+    const { nodes, context, document } = await clientFixture(t);
+    const originalFetch = context.fetch;
+    let release;
+    let started;
+    const requested = new Promise(resolve => { started = resolve; });
+    context.fetch = async (...args) => {
+        await new Promise(resolve => { release = resolve; started(); });
+        return originalFetch(...args);
+    };
+    const control = document.getElementById("field-identity.codename");
+    control.focus();
+    control.value = "new codename";
+    const changing = control.events.change();
+    await requested;
+    nodes["view-title"].focus();
+    release();
+    await changing;
+    assert.equal(document.activeElement, nodes["view-title"]);
+});
+
+test("a rejected structured edit restores focus and displays the current shared draft", async t => {
+    const { nodes, panel, document } = await clientFixture(t);
+    const state = await request(panel.url, "state");
+    await request(panel.url, "edit", { version: state.version, keys: ["identity", "codename"], value: "from another panel" });
+    const control = document.getElementById("field-identity.lifecycle_stage");
+    control.focus();
+    control.value = "production";
+    await control.events.change();
+    assert.equal(nodes.error.hidden, false);
+    assert.match(nodes.error.textContent, /Another panel|draft|updated/i);
+    assert.equal(document.activeElement.id, control.id);
+    assert.equal(document.activeElement.value, "pilot");
+    assert.equal(document.getElementById("field-identity.codename").value, "from another panel");
+});
+
+test("the command editor collects Fluent arguments through reorder, removal, cancel and rejection", async t => {
+    const text = `${clientProfile}quality_gates:\n  test_bar:\n    enabled: true\n    lint:\n      enabled: true\n      command: "node --test"\n`;
+    const { nodes, panel, consumer, handlers } = await clientFixture(t, text);
+    nodes.search.value = "quality_gates.test_bar.lint.command";
+    handlers.get("search:input")();
+    nodes.fields.querySelector(".edit-command").events.click();
+    assert.equal(nodes["command-editor"].open, true);
+    assert.equal(nodes["command-executable"].value, "node");
+    assert.equal(nodes["command-args"].children[0].querySelector("fluent-text-input").value, "--test");
+    handlers.get("add-command-arg:click")();
+    nodes["command-args"].children[1].querySelector("fluent-text-input").value = "file one.mjs";
+    handlers.get("add-command-arg:click")();
+    nodes["command-args"].children[2].querySelector("fluent-text-input").value = "--reporter";
+    nodes["command-args"].children[2].querySelectorAll("fluent-button")[0].events.click();
+    nodes["command-args"].children[0].querySelectorAll("fluent-button")[2].events.click();
+    nodes["command-args"].children[0].querySelectorAll("fluent-button")[1].events.click();
+    assert.equal(nodes["command-preview"].textContent, '["node","file one.mjs","--reporter"]');
+    await handlers.get("command-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["command-editor"].open, false, nodes["command-error"].textContent);
+    const state = await request(panel.url, "state");
+    assert.deepEqual(state.fields.find(field => field.key === nodes["command-editor-path"].textContent).argv, ["node", "file one.mjs", "--reporter"]);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), text);
+    nodes.fields.querySelector(".edit-command").events.click();
+    nodes["command-args"].children[0].querySelector("fluent-text-input").value = "cancelled";
+    handlers.get("cancel-command-editor:click")();
+    assert.equal((await request(panel.url, "state")).version, state.version);
+    nodes.fields.querySelector(".edit-command").events.click();
+    nodes["command-executable"].value = "";
+    await handlers.get("command-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["command-editor"].open, true);
+    assert.equal(nodes["command-error"].hidden, false);
+    assert.equal((await request(panel.url, "state")).version, state.version);
+});
+
+test("item edits stay in the draft and preserve accessible field help and status", async t => {
+    const { consumer, panel, nodes, handlers } = await clientFixture(t);
     nodes.search.value = "tech_stack.frameworks";
     handlers.get("search:input")();
     const fieldHead = nodes.fields.querySelector(".field-head");
@@ -433,7 +697,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     assert.equal(fieldHead.classList.contains("tip-dismissed"), false);
     nodes.fields.querySelector(".add-items").events.click();
     assert.equal(nodes["items-dialog"].open, true);
-    let tags = nodes["items-list"].querySelectorAll("button");
+    let tags = nodes["items-list"].querySelectorAll("fluent-button");
     assert.deepEqual(tags.map(tag => tag.textContent), ["one ×", "two ×"]);
     tags[0].events.click();
     assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["one", "two"]);
@@ -445,7 +709,7 @@ test("the installed client edits items and keeps YAML changes in the session dra
     assert.match(nodes["items-error"].textContent, /Add the typed item/);
     nodes["item-input"].value = "three";
     handlers.get("add-item:click")();
-    tags = nodes["items-list"].querySelectorAll("button");
+    tags = nodes["items-list"].querySelectorAll("fluent-button");
     assert.deepEqual(tags.map(tag => tag.textContent), ["two ×", "three ×"]);
     await handlers.get("items-form:submit")({ preventDefault() {} });
     assert.equal(nodes["items-dialog"].open, false, nodes["items-error"].textContent);
@@ -454,33 +718,43 @@ test("the installed client edits items and keeps YAML changes in the session dra
     assert.match(nodes.fields.querySelector(".status-tip").textContent, /differs from the original/i);
 
     nodes.fields.querySelector(".add-items").events.click();
-    nodes["items-list"].querySelectorAll("button")[0].events.click();
+    nodes["items-list"].querySelectorAll("fluent-button")[0].events.click();
     handlers.get("cancel-items:click")();
     assert.deepEqual((await request(panel.url, "state")).fields.find(field => field.key === "tech_stack.frameworks").items, ["two", "three"]);
 
     nodes.search.value = "identity.codename";
     handlers.get("search:input")();
+    assert.equal(nodes.fields.querySelector("fluent-text-input").value, "");
     assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Unknown");
     assert.match(nodes.fields.querySelector(".status-tip").textContent, /empty or has not been provided/);
     nodes.search.value = "tech_stack.coverage_threshold";
     handlers.get("search:input")();
     assert.equal(nodes.fields.querySelector(".status-badge").textContent, "Not in profile");
     assert.match(nodes.fields.querySelector(".status-tip").textContent, /not present in the current draft/);
-    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), clientProfile);
+});
 
+test("YAML editing retries Monaco, follows the app theme and requires exact Save approval", async t => {
+    const { consumer, panel, nodes, handlers, context, editor } = await clientFixture(t);
     await context.runCommand("yaml");
     await Promise.resolve();
     assert.match(nodes.error.textContent, /plain YAML editor remains available/);
     assert.equal(nodes.yaml.hidden, false);
-    failEditorLoad = false;
+    editor.failLoad = false;
     await context.runCommand("form");
     await context.runCommand("yaml");
     await Promise.resolve();
-    assert.equal(editorOptions.language, "yaml");
-    assert.equal(editorOptions.tabFocusMode, true);
+    assert.equal(editor.options.language, "yaml");
+    assert.equal(editor.options.tabFocusMode, true);
+    assert.equal(editor.options.value, clientProfile);
+    assert.equal(editor.options.theme, "vs-dark", "the app's dark mode overrides a light system preference");
     assert.equal(nodes.error.hidden, true);
-    editorText = `# kept in the editor\n${editorText}`;
-    onEditorChange();
+    editor.text = `# kept in the editor\n${editor.text}`;
+    editor.change();
+    editor.colorMode = "light";
+    handlers.get("root:profile-theme-change")();
+    assert.equal(editor.theme, "vs");
+    assert.match(nodes.yaml.value, /^# kept in the editor/);
     assert.equal(nodes["apply-yaml"].disabled, false);
     assert.equal(nodes.save.disabled, true);
     await context.runCommand("form");
@@ -489,7 +763,47 @@ test("the installed client edits items and keeps YAML changes in the session dra
     await context.runCommand("apply-yaml");
     assert.match((await request(panel.url, "state")).text, /^# kept in the editor/);
     assert.equal(nodes["apply-yaml"].disabled, true);
-    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), legacy);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), clientProfile);
+
+    await context.runCommand("save");
+    assert.equal(nodes["save-dialog"].open, true);
+    assert.equal(nodes.reviewed.checked, false);
+    assert.equal(nodes["confirm-save"].disabled, true);
+    await handlers.get("save-form:submit")({ preventDefault() {} });
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"), clientProfile);
+    nodes.reviewed.checked = true;
+    handlers.get("reviewed:change")({ target: nodes.reviewed });
+    assert.equal(nodes["confirm-save"].disabled, false);
+    await handlers.get("save-form:submit")({ preventDefault() {} });
+    assert.equal(nodes["save-dialog"].open, false, nodes.error.textContent);
+    assert.equal(await fs.readFile(path.join(consumer, ".github/solution-profile.yaml"), "utf8"),
+        (await request(panel.url, "state")).text);
+    assert.match(await fs.readFile(path.join(consumer, "AGENTS.md"), "utf8"), /# AGENTS.md/);
+});
+
+test("a partial Save response displays saved state and an error without claiming completion", async t => {
+    const { nodes, context, handlers, panel } = await clientFixture(t);
+    nodes.yaml.value = `# draft\n${clientProfile}`;
+    handlers.get("yaml:input")();
+    await context.runCommand("apply-yaml");
+    await context.runCommand("save");
+    nodes.reviewed.checked = true;
+    handlers.get("reviewed:change")({ target: nodes.reviewed });
+    const state = await request(panel.url, "state");
+    context.fetch = async () => ({
+        ok: false,
+        json: async () => ({
+            message: "Profile saved, but draft storage failed. Reload from disk before further changes.",
+            state: { ...state, version: state.version + 1, dirty: false, generation: { status: "pending" } },
+        }),
+    });
+    await handlers.get("save-form:submit")({ preventDefault() {} });
+    assert.equal(nodes.error.hidden, false);
+    assert.match(nodes.error.textContent, /Profile saved, but draft storage failed/);
+    assert.equal(nodes.message.textContent, "");
+    assert.equal(nodes.summary.children[1].textContent, "Saved snapshot");
+    assert.equal(nodes["save-dialog"].open, true);
+    assert.equal(nodes.yaml.value, state.text);
 });
 
 async function request(url, operation, input) {
@@ -512,11 +826,12 @@ test("the packaged client authenticates without rewriting the host canvas URL", 
     const { open } = await fixture(t);
     const panel = await open("stable-url");
     const address = new URL(panel.url);
-    const source = await (await fetch(`${address.origin}/app.js`)).text();
-    const bootstrap = source.slice(source.indexOf("const $"), source.indexOf("function error("));
+    const source = await (await fetch(`${address.origin}/ui/view.mjs`)).text();
+    const bootstrap = source.slice(source.indexOf("const token"), source.indexOf("const vm"));
     const storage = new Map();
     const calls = [];
     const context = {
+        createApiClient,
         location: address,
         sessionStorage: {
             getItem: key => storage.get(key),
@@ -529,7 +844,7 @@ test("the packaged client authenticates without rewriting the host canvas URL", 
             return fetch(new URL(url, address), options);
         },
     };
-    const state = await runInNewContext(`${bootstrap}\nrequest("state");`, context);
+    const state = await runInNewContext(`${bootstrap}\ncreateApiClient(token, fetch)("state");`, context);
     assert.equal(address.href, panel.url);
     assert.deepEqual(calls, [{ url: "/api/state", authorization: `Bearer ${address.hash.slice(1)}` }]);
     assert.equal(storage.get("profile-token"), address.hash.slice(1));
@@ -546,9 +861,9 @@ test("installed plugin opens and saves a fresh consumer without npm or writes to
     assert.ok(state.fields.some(field => field.key === "identity.project_name"));
     await assert.rejects(fs.stat(path.join(consumer, ".github")), { code: "ENOENT" });
     const address = new URL(panel.url);
-    assert.equal((await fetch(`${address.origin}/app.js`)).status, 200);
-    assert.equal((await fetch(`${address.origin}/style.css`)).status, 200);
-    const commandsAsset = await fetch(`${address.origin}/commands.mjs`);
+    assert.equal((await fetch(`${address.origin}/ui/view.mjs`)).status, 200);
+    assert.equal((await fetch(`${address.origin}/ui/style.css`)).status, 200);
+    const commandsAsset = await fetch(`${address.origin}/domain/commands.mjs`);
     assert.equal(commandsAsset.status, 200);
     assert.match(commandsAsset.headers.get("content-type"), /javascript/);
     const draft = await request(panel.url, "draft", { version: state.version, text: valid });
@@ -617,7 +932,7 @@ test("restoration opens before joinSession returns and preserves the saved profi
         prepare: async ({ consumer, artifacts, extension }) => {
             await fs.mkdir(path.join(consumer, ".github"));
             await fs.writeFile(path.join(consumer, ".github/solution-profile.yaml"), valid);
-            const { createStore } = await import(pathToFileURL(path.join(extension, "server.mjs")).href);
+            const { createStore } = await import(pathToFileURL(path.join(extension, "services", "draft-store.mjs")).href);
             const store = await createStore(await fs.realpath(consumer), artifacts);
             await store.mutate("draft", { version: 0, text: draftText });
         },
@@ -640,7 +955,7 @@ test("restored canvases report unavailable storage without discarding the saved 
     const { restored, session } = await fixture(t, {
         restore: true,
         prepare: async ({ consumer, artifacts, extension }) => {
-            const { createStore } = await import(pathToFileURL(path.join(extension, "server.mjs")).href);
+            const { createStore } = await import(pathToFileURL(path.join(extension, "services", "draft-store.mjs")).href);
             const store = await createStore(await fs.realpath(consumer), artifacts);
             await store.mutate("draft", { version: 0, text: valid });
             const [name] = await fs.readdir(artifacts);

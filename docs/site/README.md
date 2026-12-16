@@ -1,13 +1,12 @@
 # Documentation site
 
-This private npm package builds the static documentation site. It does not change
-plugin installation requirements. Canonical Markdown stays in `docs/` and `eval/`;
-do not edit `.generated/`, `.docusaurus/` or `build/`.
+This private package builds the static site from canonical `docs/` and `eval/`
+Markdown. It adds no plugin-install requirements.
+Never edit `.generated/`, `.docusaurus/` or `build/`.
 
 ## Local commands
 
-Use Node 24 (verified with 24.22.3) and npm 12 (verified with 12.2.1).
-From the repository root:
+Use Node 24 and npm 12. From the repository root:
 
 ```sh
 npm ci --prefix docs/site --ignore-scripts --no-audit --no-fund
@@ -15,108 +14,72 @@ npm run build --prefix docs/site
 npm run serve --prefix docs/site -- --port 3000
 ```
 
-Open `http://127.0.0.1:3000/agile-agents/`. For live editing, use
-`npm start --prefix docs/site -- --port 3000`. Changes to canonical source files
-require restarting the development server to regenerate the projection. Search
-is generated from production HTML; verify it with `build` followed by `serve`,
+Open `http://127.0.0.1:3000/agile-agents/`. For live editing:
+`npm start --prefix docs/site -- --port 3000`; restart after canonical-source
+changes to regenerate the projection. Verify search with `build` then `serve`,
 not the development server.
 
-The site uses Docusaurus classic's default components and a small original color
-palette. There is no copied theme, animation framework, analytics, hosted search
-or AI search. Local search downloads a static index and runs in the browser.
-It is **not** a service worker, offline application, or promise that pages can be
-opened without a network connection.
+Docusaurus classic supplies components; colors are original. Search uses a
+downloaded browser index, not hosted/AI search or a service worker. There is no
+analytics, copied theme, animation framework or offline guarantee.
 
 ## Publication boundary
 
-`publication.mjs` lists exact repository-relative Markdown paths and required
-public assets. The config validates and regenerates an ignored disposable
-`.generated/content/` tree before starting or building, preserving the `docs/`
-and `eval/` prefixes. `npm run project --prefix docs/site` runs this step alone.
-Adding a document or asset requires an explicit allowlist change; there is no
-recursive repository copy. Fixtures, task inputs, run outputs, dependencies and
-site internals are excluded even if accidentally listed.
+`publication.mjs` allowlists exact documents/assets. Start/build validates and
+regenerates ignored `.generated/content/`, preserving `docs/` and `eval/`
+prefixes. Run projection alone with `npm run project --prefix docs/site`.
+Additions require allowlist changes; fixtures, inputs, run outputs,
+dependencies and site internals remain excluded even if listed.
 
-Markdown links between published pages remain within the shared docs instance.
-Other repository files/directories become GitHub `blob/main` / `tree/main` URLs
-only after checking the original target exists. Markdown fragments are checked
-even on unpublished files; non-Markdown file fragments must be valid GitHub line
-references. Edit links return to the original repository file, never the staged
-copy. Source branches for these links are defined in `publication.mjs`.
+| Source | Published behavior |
+|---|---|
+| Links between published pages | Internal documentation links |
+| Other repository targets | Validated GitHub file/directory URLs; edit links target canonical source |
+| Markdown fragments, including unpublished files | Heading anchors checked |
+| Non-Markdown fragments | Valid GitHub line references required |
+| Links/images/reference definitions | CommonMark AST validation; fenced examples ignored |
+| JSX-like prose, placeholders and raw HTML/comments | Literal text, never executable markup/navigation |
+| Missing targets/anchors, unallowlisted images, symlinks or repository escapes | Build fails; Docusaurus also checks generated links |
 
-Links/images use Markdown syntax, including reference definitions. `.md` uses
-CommonMark rather than MDX; JSX-like prose and CLI placeholders are literal text.
-All raw HTML, including comment-prefixed nodes, is treated as literal text rather
-than navigation or executable markup. Use Markdown headings/links/images instead.
-Link validation is AST-based and ignores fenced code examples. Missing targets,
-missing heading anchors, unallowlisted local images, symlinks and repository
-escapes fail the build. Docusaurus also fails on unresolved generated
-links/anchors.
+The allowlist covers guides, plugin reference, canvas, ownership, mapping, ADRs
+and selected evaluation docs. Diagrams pair PNG exports with editable Draw.io
+sources. `eval/baselines.md` stays on GitHub because its rubric link is unresolved.
 
-The allowlist includes the Introduction, Getting started and Flow pages, the
-plugin reference under `docs/codebase/`, the docs hub, ownership and mapping
-references, ADRs and selected evaluation guides. Flow diagrams embed
-allowlisted PNG exports and link to their editable Draw.io sources.
-`eval/baselines.md` is not published: its existing `./scoring-rubric.md` link is
-unresolved. Links to it still open its validated canonical GitHub location.
-
-Versions are exact and the lockfile is committed with the site package. The
-projection uses the same unified/remark AST ecosystem shipped by Docusaurus;
-there is no separate documentation-site test suite. Agent/plugin behavior
-remains covered by the repository's existing checks.
-Search 0.52.3 supports Docusaurus 3 and React 19 without the later optional
-AI-search peer.
+Dependencies are exact and locked. Projection reuses Docusaurus's unified/remark
+stack. Search 0.52.3 supports Docusaurus 3/React 19 without an AI-search peer.
+There is no separate site/browser test suite; repository checks cover agent behavior.
 
 ## Dependency advisories
 
-Docusaurus 3.10.2 (latest at adoption) pulls build-time transitives with
-published advisories. Two exact `overrides` in `package.json` move them to fixed
-releases, verified by the production build:
+Docusaurus 3.10.2 has build-time transitive advisories. Exact overrides select
+patched releases:
 
 | Package | Override | Advisory |
 |---|---|---|
 | `tinypool` | `2.2.0` | Critical prototype-pollution gadgets (GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr) |
 | `serialize-javascript` | `7.1.4` | Low; affected `<=7.1.2` (7.1.4 is patched) |
 
-Remaining after overrides: `uuid <11.1.1` (moderate, reached only through the
-local development server's `sockjs`, which does not use the affected v3/v5/v6
-buffer path) and `deepmerge` (low, no fix published). Neither ships in the static
-output. Do not use `npm audit fix --force`: it downgrades Docusaurus. Remove an
-override once Docusaurus depends on a fixed release, and recheck the audit after
-any dependency upgrade.
+Other advisories affect `uuid <11.1.1` (moderate, development-server `sockjs`,
+outside its affected v3/v5/v6 buffer path) and `deepmerge` (low, no published fix).
+Neither ships in static output. Do not use `npm audit fix --force`: it downgrades
+Docusaurus. Reaudit upgrades; remove overrides when upstream uses fixed versions.
 
 ## Publishing to GitHub Pages
 
-`.github/workflows/docs-site.yml` builds the site on pull requests and pushes
-that touch `docs/`, `eval/`,
-`plugins/`, `.github/`, `README.md` or `AGENTS.md` — published pages link into
-all of them, so changes trigger production build and link validation. A weekly
-scheduled run catches remaining drift. No browser-level or documentation-site
-test suite is configured. Pull requests and scheduled runs never deploy. A push
-to `main` (or
-a manual run on `main`) uploads the build output of that same run as the Pages
-artifact, and a separate job with only `pages: write` and
-`id-token: write` deploys it. Actions are pinned by commit SHA.
+The [Pages workflow](../../.github/workflows/docs-site.yml) builds and validates
+links on relevant PRs/pushes (`docs/`, `eval/`, `plugins/`, `.github/`, root
+README/AGENTS) and weekly. Only a push/manual run on `main` deploys; PRs and
+schedules do not. Successful build output becomes that run's Pages artifact.
+A separate job has only `pages: write` and `id-token: write`; actions are SHA-pinned.
 
-The site is live at
-`https://hoffe86.github.io/agile-agents/`; the maintainer has enabled Pages and
-deployed it. For future deployments, keep the workflow's source, branch
-restrictions, and any required reviewer policy aligned with repository
-governance. The build is required before the Pages artifact is uploaded. Keep
-the URL and branch coordinates
-synchronized when the repository owner/name, Pages host or path, or source/deploy
-branch changes:
+Site: `https://hoffe86.github.io/agile-agents/`. Keep these coordinates and
+repository branch/reviewer policies aligned:
 
-- `docs/site/publication.mjs`: `repositoryUrl` drives canonical GitHub links, and
-  `sourceBranch` drives edit links and published links to repository files.
-- `docs/site/docusaurus.config.mjs`: `url` is the Pages origin and `baseUrl` is
-  the site path prefix; together they produce the published site URL. Its GitHub
-  navbar link uses `repositoryUrl` from `publication.mjs`.
-- `.github/workflows/docs-site.yml`: deployment currently targets `main`. If the
-  source/deploy branch changes, update its branch filters and deployment guards,
-  plus the `github-pages` environment's allowed branches.
+| File | Coordinates |
+|---|---|
+| `publication.mjs` | `repositoryUrl` for GitHub links; `sourceBranch` for source/edit links |
+| `docusaurus.config.mjs` | `url` origin and `baseUrl` prefix; navbar reuses `repositoryUrl` |
+| `.github/workflows/docs-site.yml` | Branch filters/deployment guards; match `github-pages` environment restrictions |
 
-For an owner/repository move, update `publication.mjs`'s repository URL and the
-Docusaurus Pages origin/path as applicable; for a Pages-host or path change,
-update `url` and `baseUrl`. Recheck the rendered canonical links, edit links,
-prefixed assets and Pages URL after changing these coordinates.
+After repository, host, path or branch changes, check canonical/edit links,
+prefixed assets and the Pages URL.

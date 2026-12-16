@@ -1,8 +1,9 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { joinSession, createCanvas, CanvasError } from "@github/copilot-sdk/extension";
-import { createStore, startServer } from "./server.mjs";
-import { ProfileError } from "./profile.mjs";
+import { createStore } from "./services/draft-store.mjs";
+import { startServer } from "./services/server.mjs";
+import { ProfileError } from "./domain/profile.mjs";
 
 const stores = new Map();
 const servers = new Map();

@@ -1,14 +1,12 @@
 # `eval/skills/` — the S-layer
 
-Grades **skills as artifacts**. Its sibling in `eval/` grades **runs**
-([ADR 0008](../../docs/adr/0008-layered-evaluation-strategy.md)); this axis is
-[ADR 0014](../../docs/adr/0014-skill-evaluation-with-waza.md). The two are orthogonal
-and complementary — a skill can score perfectly here and still misbehave inside the
-15-agent pipeline, which is what the L-layer is for.
+Grades **skill artifacts** ([ADR 0014](../../docs/adr/0014-skill-evaluation-with-waza.md)),
+separately from **runs** ([ADR 0008](../../docs/adr/0008-layered-evaluation-strategy.md)).
+A perfect artifact score does not prove correct pipeline behavior.
 
-Runner: [`microsoft/waza`](https://github.com/microsoft/waza) (MIT), whose unit of
-evaluation is `SKILL.md` itself. No Azure, no AI Foundry — the executor enum is exactly
-`copilot-sdk` and `mock`, and models come from a Copilot subscription.
+Runner: [`microsoft/waza`](https://github.com/microsoft/waza) (MIT).
+It evaluates `SKILL.md` using `copilot-sdk` or `mock`; models use a Copilot
+subscription, not Azure/Foundry.
 
 | Tier | Directory | Grades | Cost | Gates? |
 |---|---|---|---|---|
@@ -19,9 +17,8 @@ evaluation is `SKILL.md` itself. No Azure, no AI Foundry — the executor enum i
 Only hygiene runs in the [`Eval · skills`](../../.github/workflows/eval-skills.yml)
 workflow. Token size and the coverage inventory are not skill-quality results.
 
-Routing (S0) and invocation (S1) suites were removed: they measured whether
-GitHub Copilot selects or invokes a skill, which is host behavior, not ours. We test
-our own artifacts and phase gates; see `scripts/tests/`.
+Routing/invocation are host behavior, not artifact quality. Deterministic
+phase-gate checks live in `scripts/tests/`.
 
 ## Running each tier
 
@@ -33,18 +30,15 @@ our own artifacts and phase gates; see `scripts/tests/`.
 waza run eval/skills/outcome/plan/eval.yaml --no-update-check
 ```
 
-The outcome suite injects the current `plan` body and checks the
-produced plan file; it does not grade skill selection or invocation. Its
-execution sends the skill and synthetic prompt to the configured model provider;
-run it only where that disclosure is permitted. Its deterministic patterns
-check the specified ownership, dependency, criterion
-mapping, approval and acceptance markers, not the full semantic quality of the
-plan. It is not evidence that the skill improves results over a baseline.
-The synthetic scenario explicitly enables data science and makes its agent
-available; it does not use this repository's disabled data-science setting.
-Research and Implement do not yet have outcome suites. The coverage report is
-an inventory of suite definitions, not proof that they ran or passed; Waza's
-full/partial classification is based on suite structure, not outcome quality.
+The outcome suite injects `plan` and checks its output, not selection/invocation.
+It sends skill text and a synthetic prompt to the configured model provider;
+run only where disclosure is permitted. Patterns check ownership, dependencies,
+criterion mapping, approval and acceptance markers, not full semantic quality
+or improvement over a baseline.
+
+The fixture explicitly enables data science and its agent, unlike this
+repository's profile. Research/Implement have no outcome suites. Coverage and
+Waza full/partial labels describe suite structure, not execution or quality.
 
 The remaining technical S2 suite requires its absent consumer target and a
 verified isolated baseline. Custom-eval uses its own minimal explicit inputs,

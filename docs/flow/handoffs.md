@@ -17,11 +17,9 @@ Factory cross-specialist work remains routed through `dev-lead`.
 
 ## Canonical hand-off blocks
 
-In factory delivery, `dev-lead` carries context between producers and consumers.
-A **sentinel** is
-the fixed heading that tells the receiver which fields a delegated result must
-contain. The heading alone is not the result: the lead reads the matching
-schema and checks its fields against the task and its gate.
+In factory delivery, `dev-lead` carries context between stages. Each
+**sentinel** selects a result schema; the lead checks its fields against the
+task and gate. A heading alone is not delivery evidence.
 
 | Block | Producer → next decision | What the receiver needs |
 |---|---|---|
@@ -46,44 +44,34 @@ research/refinement and independent-review hand-offs retain their schemas.
 
 [Editable handover diagram](../assets/delivery-handovers.drawio)
 
-**Research to Plan.** The planner receives the original criteria, verified
-facts, assumptions with their impact, constraints and unresolved questions.
-The same author disciplines refine the draft. The lead reconciles **each
-proposal**, not just each response. At approval the human sees every non-`none`
-`Dissent:` verbatim and attributed to its specialist, each declined proposal
-with the lead's reason stated separately, and how the tasks will be verified.
-Reviewers do not help write this plan.
+**Research to Plan.** Pass original criteria, verified facts, assumptions/impact,
+constraints and open questions. The same author disciplines refine the draft;
+reviewers do not. Reconcile every proposal. Approval includes verification
+methods, each non-`none` `Dissent:` verbatim and attributed, and separate reasons
+for declined proposals.
 
-**Plan to author.** Dispatch one dependency-ready task: its criteria, approach,
-chosen author, relevant profile facts, design constraints and verification
-method. A delegated author returns the appropriate block above. If `dev-lead`
-authors an approved application or IaC task itself, it records equivalent
-evidence in the task record: **no worker sentinel and no `handoff_received`
-event**. There is no separate testing hand-off.
+**Plan to author.** Dispatch one dependency-ready task with criteria, approach,
+author, profile/design constraints and verification method. Delegates return the
+matching block. Direct `dev-lead` authorship records equivalent task evidence:
+**no worker sentinel or `handoff_received` event**. Authors own testing; there
+is no separate testing hand-off.
 
-**Verification to reviewers.** Send the original requirement, diff base, the
-readable combined change (including contents of relevant untracked files),
-each task's evidence and changed-test justifications, and the combined gate
-results. A base-to-HEAD patch alone misses uncommitted work; hashes identify
-what was checked but cannot show a reviewer what the change does.
-Capture HEAD, staged and unstaged changes and hashes of relevant untracked
-files before and after verification. A new file or an edit in the same commit
-can invalidate evidence even when HEAD is unchanged.
+**Verification to reviewers.** Send the requirement, diff base, readable
+combined content including relevant untracked files, task evidence, changed-test
+reasons and gate results. Capture HEAD, staged/unstaged changes and untracked
+hashes before/after checking. HEAD alone misses edits; hashes alone do not show
+the change.
 
-**Review back to the author.** Each fixer gets only its finding IDs, locations
-and proposed fixes. It accounts for every ID as `fixed`, `disputed` (with a
-reason), or `not mine` (naming the owner). A fixer's assertion never closes a
-finding: the lead re-routes misassigned work, reruns affected gates after
-content edits, and sends current evidence to independent re-review. A
-no-edit dispute can retain valid command evidence. [Review and completion](review.md)
-explains when this loop stops.
+**Review to author.** Route only the fixer's IDs, locations and proposed fixes.
+Account for each as `fixed`, `disputed` with reason, or `not mine` with owner.
+The lead re-routes, reruns affected gates after edits and sends current evidence
+for independent adjudication. Fixer claims do not close findings; no-edit
+disputes can retain valid checks. See [review limits](review.md).
 
 ## Tracker integration
 
-The tracker is the source of truth for the plan. Only `backlog-manager` writes to
-it, and the profile declares which tracker (`backlog.platform`, `backlog.url`).
-
-Status uses a neutral vocabulary, mapped to your tracker's states:
+Only `backlog-manager` writes the plan to the tracker selected by
+`backlog.platform` and `backlog.url`. It maps these neutral states:
 
 | State | Set when |
 |---|---|
@@ -92,11 +80,10 @@ Status uses a neutral vocabulary, mapped to your tracker's states:
 | `blocked` | A gate failed every retry, or a dependency is blocked |
 | `done` | Only at completion, after requirement coverage is verified |
 
-A failed status update warns and the run continues; a failed task *creation*
-stops the run before approval. If the tracker has no `implemented` state,
-the manager leaves the state as-is and comments; it does not close the item
-early. With `backlog.create_tasks: false`, the same plan is approved inline,
-without creating or mirroring tracker items.
+Failed status mirroring warns; failed task creation stops before approval.
+Without an `implemented` state, retain the current state and comment, never
+close early. `backlog.create_tasks: false` uses the same approval inline,
+without tracker writes.
 
 ## Run evidence
 

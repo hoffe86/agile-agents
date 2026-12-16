@@ -6,9 +6,11 @@
   "scripts": {
     "build": "node build.mjs",
     "check:bundle": "node build.mjs --check",
-    "test": "node --test ../../plugins/agile-agents-core/extensions/solution-profile/tests/profile.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/packaging.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/choice-control.test.mjs"
+    "test": "node --test ../../plugins/agile-agents-core/extensions/solution-profile/tests/profile.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/packaging.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/choice-control.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/architecture.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/view-model.test.mjs"
   },
   "devDependencies": {
+    "@fluentui/tokens": "1.0.0-alpha.25",
+    "@fluentui/web-components": "3.2.5",
     "esbuild": "0.28.2",
     "monaco-editor": "0.58.0",
     "yaml": "2.9.1"

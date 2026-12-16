@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Solution profile</title>
-  <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/monaco.css">
-  <script type="module" src="/app.js"></script>
+  <link rel="stylesheet" href="/ui/style.css">
+  <link rel="stylesheet" href="/vendor/monaco.css">
+  <script type="module" src="/ui/view.mjs"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to profile</a>
@@ -20,8 +20,9 @@
     <div class="toolbar" role="region" aria-label="Profile toolbar">
       <label class="search" for="search">
         <span class="sr-only">Find a field</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
-        <input id="search" type="search" placeholder="Find a field..." aria-controls="fields">
+        <fluent-text-input id="search" type="text" value="" placeholder="Find a field..." aria-controls="fields">
+          <svg slot="start" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+        </fluent-text-input>
       </label>
       <details id="views" class="options">
         <summary aria-label="Views" title="Views">
@@ -29,9 +30,9 @@
         </summary>
         <div id="view-actions" class="options-panel views-panel" role="group" aria-label="Views"></div>
       </details>
-      <button id="commands" type="button" aria-haspopup="dialog" aria-label="Commands" title="Commands">
+      <fluent-button id="commands" type="button" aria-haspopup="dialog" aria-label="Commands" title="Commands">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 7 5 5-5 5M13 17h6"/></svg>
-      </button>
+      </fluent-button>
       <details id="options" class="options">
         <summary aria-label="More options" title="More options">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
@@ -45,7 +46,7 @@
           </details>
         </div>
       </details>
-      <button id="save" data-action="save" type="button" class="primary" aria-haspopup="dialog" disabled>Save profile…</button>
+      <fluent-button id="save" data-action="save" type="button" class="primary" appearance="primary" aria-haspopup="dialog" disabled>Save profile…</fluent-button>
       <div id="pinned" class="pinned" role="group" aria-label="Pinned actions" hidden></div>
     </div>
     <p id="save-hint" class="muted">Save opens the checks and the exact diff for approval.</p>
@@ -60,7 +61,7 @@
     <section id="form-view" aria-label="Profile fields">
       <aside id="cleanup-notice" class="notice cleanup-notice" role="status" hidden>
         <p id="cleanup-notice-message"></p>
-        <button id="review-unused-fields" type="button">Review unused fields</button>
+        <fluent-button id="review-unused-fields" type="button">Review unused fields</fluent-button>
       </aside>
       <div id="fields"></div>
     </section>
@@ -68,9 +69,9 @@
       <label for="yaml">Draft YAML</label>
       <p class="muted">Preserve comments and unfamiliar keys. Missing fields can be added here.
         Apply edits to the draft before reviewing or saving.</p>
-      <textarea id="yaml" spellcheck="false" rows="28"></textarea>
+      <fluent-textarea id="yaml" spellcheck="false" resize="vertical"></fluent-textarea>
       <div id="yaml-editor" hidden></div>
-      <button id="apply-yaml" data-action="apply-yaml" type="button" disabled>Apply YAML to draft</button>
+      <fluent-button id="apply-yaml" data-action="apply-yaml" type="button" disabled>Apply YAML to draft</fluent-button>
     </section>
     <section id="changes-view" aria-label="Change review" hidden>
       <h2>Changes from disk snapshot</h2>
@@ -86,10 +87,10 @@
   <dialog id="command-dialog" aria-labelledby="command-title">
     <div class="dialog-heading">
       <h2 id="command-title">Commands</h2>
-      <button id="close-commands" type="button" aria-label="Close commands">Close</button>
+      <fluent-button id="close-commands" type="button" aria-label="Close commands">Close</fluent-button>
     </div>
     <label for="command-search">Find a canvas action</label>
-    <input id="command-search" type="search" placeholder="Search commands..." autocomplete="off">
+    <fluent-text-input id="command-search" type="text" value="" placeholder="Search commands..." autocomplete="off"></fluent-text-input>
     <p class="muted">Canvas actions only. Profile commands are never executed.</p>
     <div id="command-results" role="group" aria-label="Available commands"></div>
     <p id="command-empty" role="status" hidden>No matching commands.</p>
@@ -98,7 +99,7 @@
     <form id="model-form">
       <div class="dialog-heading">
         <h2 id="model-title">Add approved model</h2>
-        <button id="close-model" type="button" aria-label="Close model dialog">Close</button>
+        <fluent-button id="close-model" type="button" aria-label="Close model dialog">Close</fluent-button>
       </div>
       <p class="muted" id="model-description">Choose a model available to this session or enter a custom model ID.
         Availability is not policy approval. Adding an ID changes only the draft policy record,
@@ -112,12 +113,12 @@
       </select>
       <div id="custom-model" hidden>
         <label for="model-id">Custom model ID</label>
-        <input id="model-id" type="text" autocomplete="off" disabled>
+        <fluent-text-input id="model-id" type="text" value="" autocomplete="off" disabled></fluent-text-input>
       </div>
       <p id="model-error" class="field-error" role="alert" tabindex="-1" hidden></p>
       <div class="dialog-actions">
-        <button id="cancel-model" type="button">Cancel</button>
-        <button type="submit" class="primary">Add to draft</button>
+        <fluent-button id="cancel-model" type="button">Cancel</fluent-button>
+        <fluent-button type="submit" class="primary" appearance="primary">Add to draft</fluent-button>
       </div>
     </form>
   </dialog>
@@ -125,7 +126,7 @@
     <form id="language-form">
       <div class="dialog-heading">
         <h2 id="language-title">Add primary language</h2>
-        <button id="close-language" type="button" aria-label="Close language dialog">Close</button>
+        <fluent-button id="close-language" type="button" aria-label="Close language dialog">Close</fluent-button>
       </div>
       <p class="muted" id="language-description">Choose a recommendation or enter a custom language. The canvas formats the YAML entry for you.</p>
       <label for="language-choice">Language</label>
@@ -153,14 +154,14 @@
       </select>
       <div id="custom-language" hidden>
         <label for="language-name">Custom language name</label>
-        <input id="language-name" type="text" autocomplete="off" disabled>
+        <fluent-text-input id="language-name" type="text" value="" autocomplete="off" disabled></fluent-text-input>
       </div>
       <label for="language-version">Version <span class="muted">(optional)</span></label>
-      <input id="language-version" type="text" placeholder="For example: 3.12 or net9.0" autocomplete="off">
+      <fluent-text-input id="language-version" type="text" value="" placeholder="For example: 3.12 or net9.0" autocomplete="off"></fluent-text-input>
       <p id="language-error" class="field-error" role="alert" tabindex="-1" hidden></p>
       <div class="dialog-actions">
-        <button id="cancel-language" type="button">Cancel</button>
-        <button type="submit" class="primary">Add to draft</button>
+        <fluent-button id="cancel-language" type="button">Cancel</fluent-button>
+        <fluent-button type="submit" class="primary" appearance="primary">Add to draft</fluent-button>
       </div>
     </form>
   </dialog>
@@ -168,7 +169,7 @@
     <form id="items-form">
       <div class="dialog-heading">
         <h2 id="items-title">Edit items</h2>
-        <button id="close-items" type="button" aria-label="Close items dialog">Close</button>
+        <fluent-button id="close-items" type="button" aria-label="Close items dialog">Close</fluent-button>
       </div>
       <p class="muted" id="items-description"><span id="items-path" class="path"></span>Select an item to remove it. Use + to add an item.</p>
       <fieldset class="command-args">
@@ -176,14 +177,14 @@
         <ul id="items-list" class="tags"></ul>
         <label for="item-input">New item</label>
         <div class="item-add-row">
-          <input id="item-input" type="text" autocomplete="off">
-          <button id="add-item" type="button" aria-label="Add item">+</button>
+          <fluent-text-input id="item-input" type="text" value="" autocomplete="off"></fluent-text-input>
+          <fluent-button id="add-item" type="button" aria-label="Add item">+</fluent-button>
         </div>
       </fieldset>
       <p id="items-error" class="field-error" role="alert" tabindex="-1" hidden></p>
       <div class="dialog-actions">
-        <button id="cancel-items" type="button">Cancel</button>
-        <button type="submit" class="primary">Apply to draft</button>
+        <fluent-button id="cancel-items" type="button">Cancel</fluent-button>
+        <fluent-button type="submit" class="primary" appearance="primary">Apply to draft</fluent-button>
       </div>
     </form>
   </dialog>
@@ -191,23 +192,23 @@
     <form id="command-form">
       <div class="dialog-heading">
         <h2 id="command-editor-title">Edit command</h2>
-        <button id="close-command-editor" type="button" aria-label="Close command editor">Close</button>
+        <fluent-button id="close-command-editor" type="button" aria-label="Close command editor">Close</fluent-button>
       </div>
       <p class="muted" id="command-editor-description"><span id="command-editor-path" class="path"></span>Enter the executable and one argument per row. No shell evaluation: quotes, pipes and variables are passed literally.</p>
       <label for="command-executable">Executable</label>
-      <input id="command-executable" type="text" required autocomplete="off" spellcheck="false" placeholder="For example: npm, dotnet or python">
+      <fluent-text-input id="command-executable" type="text" value="" required autocomplete="off" spellcheck="false" placeholder="For example: npm, dotnet or python"></fluent-text-input>
       <fieldset class="command-args">
         <legend>Arguments</legend>
         <ol id="command-args"></ol>
-        <button id="add-command-arg" type="button">Add argument</button>
+        <fluent-button id="add-command-arg" type="button">Add argument</fluent-button>
       </fieldset>
       <p class="preview-label">Resulting argv</p>
       <code id="command-preview" aria-live="polite"></code>
       <p id="command-format" class="hint"></p>
       <p id="command-error" class="field-error" role="alert" tabindex="-1" hidden></p>
       <div class="dialog-actions">
-        <button id="cancel-command-editor" type="button">Cancel</button>
-        <button type="submit" class="primary">Apply to draft</button>
+        <fluent-button id="cancel-command-editor" type="button">Cancel</fluent-button>
+        <fluent-button type="submit" class="primary" appearance="primary">Apply to draft</fluent-button>
       </div>
     </form>
   </dialog>
@@ -215,18 +216,18 @@
     <form id="cleanup-form">
       <div class="dialog-heading">
         <h2 id="cleanup-title">Clean up unused fields</h2>
-        <button id="close-cleanup" type="button">Close</button>
+        <fluent-button id="close-cleanup" type="button">Close</fluent-button>
       </div>
       <p id="cleanup-description">These fields are in the profile YAML but not in the current template, so the agent plugin no longer reads them. Removing them also removes their inline comments from the session draft; the file changes only when you review and Save.</p>
       <fieldset class="cleanup-fieldset">
         <legend>Fields outside the template</legend>
-        <label class="cleanup-all"><input id="cleanup-all" type="checkbox"> Select all</label>
+        <label class="cleanup-all"><fluent-checkbox id="cleanup-all"></fluent-checkbox> Select all</label>
         <ul id="cleanup-list" class="cleanup-list"></ul>
       </fieldset>
       <p id="cleanup-error" class="field-error" role="alert" tabindex="-1" hidden></p>
       <div class="dialog-actions">
-        <button id="cancel-cleanup" type="button">Cancel</button>
-        <button id="confirm-cleanup" type="submit" class="danger-button">Remove selected</button>
+        <fluent-button id="cancel-cleanup" type="button">Cancel</fluent-button>
+        <fluent-button id="confirm-cleanup" type="submit" class="danger-button">Remove selected</fluent-button>
       </div>
     </form>
   </dialog>
@@ -234,7 +235,7 @@
     <form id="save-form">
       <div class="dialog-heading">
         <h2 id="save-title">Save profile</h2>
-        <button id="close-save" type="button" aria-label="Close save dialog">Close</button>
+        <fluent-button id="close-save" type="button" aria-label="Close save dialog">Close</fluent-button>
       </div>
       <section aria-labelledby="checks-title">
         <h3 id="checks-title">Configuration checks</h3>
@@ -246,11 +247,11 @@
         <h3 id="save-diff-title">Changes from disk snapshot</h3>
         <pre id="save-diff" tabindex="0" aria-label="YAML diff to save"></pre>
       </section>
-      <label class="review"><input id="reviewed" type="checkbox"> I reviewed this exact draft and approve saving it and regenerating AGENTS.md.</label>
+      <label class="review"><fluent-checkbox id="reviewed"></fluent-checkbox> I reviewed this exact draft and approve saving it and regenerating AGENTS.md.</label>
       <p id="confirm-hint" class="muted" role="status"></p>
       <div class="dialog-actions">
-        <button id="cancel-save" type="button">Cancel</button>
-        <button id="confirm-save" data-action="confirm-save" data-label="Save profile" type="submit" class="primary" disabled>Save profile</button>
+        <fluent-button id="cancel-save" type="button">Cancel</fluent-button>
+        <fluent-button id="confirm-save" data-action="confirm-save" data-label="Save profile" type="submit" class="primary" appearance="primary" disabled>Save profile</fluent-button>
       </div>
     </form>
   </dialog>
