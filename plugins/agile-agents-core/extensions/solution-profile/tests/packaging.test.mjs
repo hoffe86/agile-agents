@@ -6,9 +6,11 @@ import { runInNewContext } from "node:vm";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { commands, unavailableReason } from "../commands.mjs";
-import { createChoiceControl } from "../choice-control.mjs";
-import { createControl } from "../controls.mjs";
+import { commands } from "../domain/commands.mjs";
+import { createChoiceControl } from "../ui/choice-control.mjs";
+import { createControl } from "../ui/controls.mjs";
+import { createApiClient } from "../services/api-client.mjs";
+import { createProfileViewModel } from "../ui/profile-view-model.mjs";
 
 // Only the host SDK boundary is replaced; copied plugin code, YAML and generators run unchanged.
 const sdk = `data:text/javascript,${encodeURIComponent(`
@@ -39,8 +41,8 @@ infrastructure: { deploy_verify: "off" }
 `;
 
 test("the Commands toolbar button is icon-only and retains its accessible label", async () => {
-    const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
-    const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
+    const html = await fs.readFile(new URL("../ui/index.html", import.meta.url), "utf8");
+    const css = await fs.readFile(new URL("../ui/style.css", import.meta.url), "utf8");
     const button = html.match(/<fluent-button id="commands"[^>]*>[\s\S]*?<\/fluent-button>/)?.[0];
     assert.ok(button);
     assert.match(button, /aria-label="Commands"/);
@@ -51,8 +53,8 @@ test("the Commands toolbar button is icon-only and retains its accessible label"
 });
 
 test("the field search uses the Fluent start slot for its non-interactive icon", async () => {
-    const html = await fs.readFile(new URL("../index.html", import.meta.url), "utf8");
-    const css = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
+    const html = await fs.readFile(new URL("../ui/index.html", import.meta.url), "utf8");
+    const css = await fs.readFile(new URL("../ui/style.css", import.meta.url), "utf8");
     assert.match(html, /<label class="search" for="search">[\s\S]*?<fluent-text-input id="search"[\s\S]*?<svg slot="start"[^>]*aria-hidden="true"/);
     assert.match(css, /\.search svg\s*\{[^}]*pointer-events:\s*none;/);
     assert.doesNotMatch(css, /\.search fluent-text-input\s*\{[^}]*padding-inline-start:/);
@@ -177,27 +179,56 @@ test("the installed canvas serves Fluent and Monaco locally under the restrictiv
     assert.match(policy, /worker-src 'self'/);
     assert.match(policy, /script-src 'self'/);
     for (const [file, type] of [
-        ["fluent.js", "text/javascript"], ["controls.mjs", "text/javascript"],
-        ["monaco.js", "text/javascript"], ["monaco-worker.js", "text/javascript"],
-        ["monaco.css", "text/css"], ["monaco-codicon.ttf", "font/ttf"],
+        ["ui/view.mjs", "text/javascript"], ["ui/profile-view-model.mjs", "text/javascript"],
+        ["domain/commands.mjs", "text/javascript"], ["services/api-client.mjs", "text/javascript"],
+        ["vendor/fluent.js", "text/javascript"], ["ui/controls.mjs", "text/javascript"],
+        ["vendor/monaco.js", "text/javascript"], ["vendor/monaco-worker.js", "text/javascript"],
+        ["vendor/monaco.css", "text/css"], ["vendor/monaco-codicon.ttf", "font/ttf"],
     ]) {
         const response = await fetch(`${origin}/${file}`);
         assert.equal(response.status, 200, file);
         assert.match(response.headers.get("content-type"), new RegExp(`^${type}`));
         const content = Buffer.from(await response.arrayBuffer());
         assert.ok(content.byteLength > 0, file);
-        if (file === "monaco.js") {
+        if (file === "vendor/monaco.js") {
             const versions = [...content.toString().matchAll(/@license DOMPurify (\d+)\.(\d+)\.(\d+)/g)];
             assert.equal(versions.length, 1, "the shipped bundle must contain one DOMPurify version");
             const [, major, minor] = versions[0].map(Number);
             assert.ok(major > 3 || (major === 3 && minor >= 5), "DOMPurify must be at least 3.5.0");
         }
     }
-    assert.equal((await fetch(`${origin}/monaco.LICENSE`)).status, 401);
-    assert.equal((await fetch(`${origin}/fluent.LICENSE`)).status, 401);
-    const notices = await fs.readFile(new URL("../fluent.LICENSE", import.meta.url), "utf8");
+    assert.equal((await fetch(`${origin}/vendor/monaco.LICENSE`)).status, 401);
+    assert.equal((await fetch(`${origin}/vendor/fluent.LICENSE`)).status, 401);
+    assert.equal((await fetch(`${origin}/services/draft-store.mjs`)).status, 401);
+    assert.equal((await fetch(`${origin}/domain/profile.mjs`)).status, 401);
+    const notices = await fs.readFile(new URL("../vendor/fluent.LICENSE", import.meta.url), "utf8");
     for (const dependency of ["@fluentui/web-components", "@microsoft/fast-element", "@fluentui/tokens", "tslib"])
         assert.ok(notices.includes(dependency), dependency);
+});
+
+test("the installed HTML entry and its browser module and worker links resolve through public routes", async t => {
+    const { open } = await fixture(t);
+    const { origin } = new URL((await open("browser-module-links")).url);
+    const html = await (await fetch(origin)).text();
+    const entries = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)];
+    assert.ok(entries.length, "the page must load its browser entry point");
+    const pending = entries.map(([, specifier]) => new URL(specifier, origin));
+    const visited = new Set();
+    for (const url of pending) {
+        if (visited.has(url.href)) continue;
+        visited.add(url.href);
+        assert.equal(url.origin, origin, "browser dependencies must remain local");
+        const response = await fetch(url);
+        assert.equal(response.status, 200, url.pathname);
+        assert.match(response.headers.get("content-type"), /^text\/javascript/, url.pathname);
+        const source = await response.text();
+        const links = [
+            ...source.matchAll(/^\s*(?:import|export)\s+(?:[^;"'\r\n]+\s+from\s+)?["']([^"']+)["']/gm),
+            ...source.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g),
+            ...source.matchAll(/\bnew Worker\(\s*new URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url\s*\)/g),
+        ];
+        pending.push(...links.map(([, specifier]) => new URL(specifier, url)));
+    }
 });
 
 const clientProfile = `${valid.replace('location: "docs/"', 'location: "docs/", platform: in-repo')
@@ -214,8 +245,8 @@ async function clientFixture(t, text = clientProfile) {
     const panel = await open("cleanup-journey");
     const address = new URL(panel.url);
     const [appResponse, pageResponse, choiceResponse] = await Promise.all([
-        fetch(`${address.origin}/app.js`), fetch(`${address.origin}/`),
-        fetch(`${address.origin}/choice-control.mjs`),
+        fetch(`${address.origin}/ui/view.mjs`), fetch(`${address.origin}/`),
+        fetch(`${address.origin}/ui/choice-control.mjs`),
     ]);
     assert.equal(appResponse.status, 200);
     assert.equal(pageResponse.status, 200);
@@ -374,7 +405,8 @@ async function clientFixture(t, text = clientProfile) {
     let firstState = true;
     const frames = [() => { nodes.yaml.value = ""; }];
     const context = {
-        commands, unavailableReason, createChoiceControl, createControl, document, location: address,
+        commands, createChoiceControl, createControl, createProfileViewModel, document, location: address,
+        createApiClient: token => createApiClient(token, (...args) => context.fetch(...args)),
         getColorMode: () => editor.colorMode, themeChangeEvent: "profile-theme-change",
         sessionStorage: { getItem() { return null; }, setItem() {} },
         window: { addEventListener(name, handler) { handlers.set(`window:${name}`, handler); } },
@@ -414,11 +446,8 @@ async function clientFixture(t, text = clientProfile) {
         },
     };
     document.activeElement = nodes["review-unused-fields"];
-    const client = app.replace(/^import \{ commands, unavailableReason \} from "\.\/commands\.mjs";\s*/, "")
-        .replace(/^import \{ createChoiceControl \} from "\.\/choice-control\.mjs";\s*/, "")
-        .replace(/^import \{ createControl \} from "\.\/controls\.mjs";\s*/, "")
-        .replace(/^import \{ getColorMode, themeChangeEvent \} from "\.\/fluent\.js";\s*/, "")
-        .replace('import("./monaco.js")', "loadMonaco()");
+    const client = app.replace(/^import .+;\r?\n/gm, "")
+        .replace('import("../vendor/monaco.js")', "loadMonaco()");
     const running = runInNewContext(`(async () => { ${client}\nglobalThis.runCommand = runCommand; })()`, context);
     await new Promise(setImmediate);
     frames.splice(0).forEach(callback => callback());
@@ -797,11 +826,12 @@ test("the packaged client authenticates without rewriting the host canvas URL", 
     const { open } = await fixture(t);
     const panel = await open("stable-url");
     const address = new URL(panel.url);
-    const source = await (await fetch(`${address.origin}/app.js`)).text();
-    const bootstrap = source.slice(source.indexOf("const $"), source.indexOf("function error("));
+    const source = await (await fetch(`${address.origin}/ui/view.mjs`)).text();
+    const bootstrap = source.slice(source.indexOf("const token"), source.indexOf("const vm"));
     const storage = new Map();
     const calls = [];
     const context = {
+        createApiClient,
         location: address,
         sessionStorage: {
             getItem: key => storage.get(key),
@@ -814,7 +844,7 @@ test("the packaged client authenticates without rewriting the host canvas URL", 
             return fetch(new URL(url, address), options);
         },
     };
-    const state = await runInNewContext(`${bootstrap}\nrequest("state");`, context);
+    const state = await runInNewContext(`${bootstrap}\ncreateApiClient(token, fetch)("state");`, context);
     assert.equal(address.href, panel.url);
     assert.deepEqual(calls, [{ url: "/api/state", authorization: `Bearer ${address.hash.slice(1)}` }]);
     assert.equal(storage.get("profile-token"), address.hash.slice(1));
@@ -831,9 +861,9 @@ test("installed plugin opens and saves a fresh consumer without npm or writes to
     assert.ok(state.fields.some(field => field.key === "identity.project_name"));
     await assert.rejects(fs.stat(path.join(consumer, ".github")), { code: "ENOENT" });
     const address = new URL(panel.url);
-    assert.equal((await fetch(`${address.origin}/app.js`)).status, 200);
-    assert.equal((await fetch(`${address.origin}/style.css`)).status, 200);
-    const commandsAsset = await fetch(`${address.origin}/commands.mjs`);
+    assert.equal((await fetch(`${address.origin}/ui/view.mjs`)).status, 200);
+    assert.equal((await fetch(`${address.origin}/ui/style.css`)).status, 200);
+    const commandsAsset = await fetch(`${address.origin}/domain/commands.mjs`);
     assert.equal(commandsAsset.status, 200);
     assert.match(commandsAsset.headers.get("content-type"), /javascript/);
     const draft = await request(panel.url, "draft", { version: state.version, text: valid });
@@ -902,7 +932,7 @@ test("restoration opens before joinSession returns and preserves the saved profi
         prepare: async ({ consumer, artifacts, extension }) => {
             await fs.mkdir(path.join(consumer, ".github"));
             await fs.writeFile(path.join(consumer, ".github/solution-profile.yaml"), valid);
-            const { createStore } = await import(pathToFileURL(path.join(extension, "server.mjs")).href);
+            const { createStore } = await import(pathToFileURL(path.join(extension, "services", "draft-store.mjs")).href);
             const store = await createStore(await fs.realpath(consumer), artifacts);
             await store.mutate("draft", { version: 0, text: draftText });
         },
@@ -925,7 +955,7 @@ test("restored canvases report unavailable storage without discarding the saved 
     const { restored, session } = await fixture(t, {
         restore: true,
         prepare: async ({ consumer, artifacts, extension }) => {
-            const { createStore } = await import(pathToFileURL(path.join(extension, "server.mjs")).href);
+            const { createStore } = await import(pathToFileURL(path.join(extension, "services", "draft-store.mjs")).href);
             const store = await createStore(await fs.realpath(consumer), artifacts);
             await store.mutate("draft", { version: 0, text: valid });
             const [name] = await fs.readdir(artifacts);

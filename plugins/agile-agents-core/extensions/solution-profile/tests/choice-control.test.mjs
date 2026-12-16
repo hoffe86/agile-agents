@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createChoiceControl } from "../choice-control.mjs";
+import { createChoiceControl } from "../ui/choice-control.mjs";
 
 function fixture(value = "") {
     const document = {

@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
-const extension = new URL("../../plugins/agile-agents-core/extensions/solution-profile/", import.meta.url);
+const extension = new URL("../../plugins/agile-agents-core/extensions/solution-profile/vendor/", import.meta.url);
 const check = process.argv.includes("--check");
 const result = await build({
     absWorkingDir: root,

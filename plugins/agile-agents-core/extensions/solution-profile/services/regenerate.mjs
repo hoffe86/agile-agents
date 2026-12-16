@@ -4,10 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { PROFILE, MAX_BYTES, ProfileError, digest, parseProfile, safeFile, saveFile } from "./profile.mjs";
+import { PROFILE, MAX_BYTES, ProfileError, digest, parseProfile } from "../domain/profile.mjs";
+import { safeFile, saveFile } from "./profile-files.mjs";
 
 const execute = promisify(execFile);
-const scripts = fileURLToPath(new URL("../../skills/solution-profile-interview/scripts/", import.meta.url));
+const scripts = fileURLToPath(new URL("../../../skills/solution-profile-interview/scripts/", import.meta.url));
 const marker = "<!-- GENERATED-BY: scripts/generate-agents-md.ps1 -->";
 
 async function interpreter(root, windows) {

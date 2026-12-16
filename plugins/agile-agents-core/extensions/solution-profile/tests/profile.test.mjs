@@ -5,20 +5,23 @@ import os from "node:os";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
+import { request } from "node:http";
 import { promisify } from "node:util";
 import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import {
-    PROFILE, TEMPLATE, addApprovedModel, addPrimaryLanguage, addStringItems, addTemplateField, describeFields, digest, editField, editStringItems, loadProfile, parseProfile,
-    removeOutOfTemplate, saveProfile, setCommand, validateProfile,
-} from "../profile.mjs";
-import { createStore, startServer } from "../server.mjs";
-import { commands, normalizePreferences, unavailableReason } from "../commands.mjs";
-import { fieldDescription } from "../field-help.mjs";
+    PROFILE, addApprovedModel, addPrimaryLanguage, addStringItems, addTemplateField, describeFields, digest, editField, editStringItems, parseProfile,
+    removeOutOfTemplate, setCommand, validateProfile,
+} from "../domain/profile.mjs";
+import { TEMPLATE, loadProfile, saveProfile } from "../services/profile-files.mjs";
+import { createStore } from "../services/draft-store.mjs";
+import { startServer } from "../services/server.mjs";
+import { commands, normalizePreferences, unavailableReason } from "../domain/commands.mjs";
+import { fieldDescription } from "../domain/field-help.mjs";
 
 const template = await fs.readFile(TEMPLATE, "utf8");
 const execute = promisify(execFile);
-const serverModule = new URL("../server.mjs", import.meta.url).href;
+const storeModule = new URL("../services/draft-store.mjs", import.meta.url).href;
 const valid = `# owned comment
 identity:
   project_name: "example" # retain this
@@ -34,11 +37,11 @@ infrastructure:
 custom: { future_key: 42 }
 `;
 
-async function fixture(t, text = valid) {
+async function fixture(t, text = valid, configuration = ".github") {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "profile-canvas-"));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
-    await fs.mkdir(path.join(root, ".github"), { recursive: true });
-    if (text !== null) await fs.writeFile(path.join(root, PROFILE), text);
+    await fs.mkdir(path.join(root, configuration), { recursive: true });
+    if (text !== null) await fs.writeFile(path.join(root, configuration, "solution-profile.yaml"), text);
     const workspace = path.join(root, "session");
     return { root, workspace };
 }
@@ -652,7 +655,7 @@ test("a second owner cannot interleave a write while the first draft is not yet 
 test("independent processes cannot both acknowledge the same draft version", { timeout: 10_000 }, async t => {
     const { root, workspace } = await fixture(t);
     const script = `
-        import { createStore } from ${JSON.stringify(serverModule)};
+        import { createStore } from ${JSON.stringify(storeModule)};
         const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
         process.send("ready");
         process.once("message", async value => {
@@ -1063,7 +1066,7 @@ test("Save starts only the bundled generator from a private directory with check
             return execute(command, args, options, callback);
         };
         syncBuiltinESMExports();
-        const { createStore } = await import(${JSON.stringify(serverModule)});
+        const { createStore } = await import(${JSON.stringify(storeModule)});
         const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
         const draft = await store.mutate("draft", { version: 0, text: ${JSON.stringify(valid + `testing:\n  smoke:\n    command: ${JSON.stringify(canary.argv)}\n`)} });
         const result = await store.mutate("save", { version: draft.version, reviewedHash: draft.hash });
@@ -1102,7 +1105,7 @@ test("Windows generator ignores checkout-supplied pwsh.exe in cwd and PATH", { s
     assert.equal(await fs.readFile(canary.marker, "utf8"), "executed");
     await fs.unlink(canary.marker);
     const script = `
-        import { createStore } from ${JSON.stringify(serverModule)};
+        import { createStore } from ${JSON.stringify(storeModule)};
         const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
         const result = await store.mutate("save", { version: 0, reviewedHash: store.snapshot().hash });
         console.log(JSON.stringify(result.generation));`;
@@ -1117,7 +1120,7 @@ test("generation fails closed when PATH offers no interpreter outside the checko
     const { root, workspace } = await fixture(t);
     await fs.writeFile(path.join(root, process.platform === "win32" ? "pwsh.exe" : "bash"), "not a trusted interpreter");
     const script = `
-        import { createStore } from ${JSON.stringify(serverModule)};
+        import { createStore } from ${JSON.stringify(storeModule)};
         const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
         try { await store.mutate("save", { version: 0, reviewedHash: store.snapshot().hash }); }
         catch (error) { console.log(JSON.stringify({ error: error.code, message: error.message, state: store.snapshot() })); }`;
@@ -1144,7 +1147,7 @@ test("Unix bundled Python helpers ignore checkout json.py and PYTHONPATH", { ski
     assert.equal(await fs.readFile(marker, "utf8"), "executed");
     await fs.unlink(marker);
     const script = `
-        import { createStore } from ${JSON.stringify(serverModule)};
+        import { createStore } from ${JSON.stringify(storeModule)};
         const store = await createStore(${JSON.stringify(root)}, ${JSON.stringify(workspace)});
         const result = await store.mutate("save", { version: 0, reviewedHash: store.snapshot().hash });
         console.log(JSON.stringify(result.generation));`;
@@ -1187,13 +1190,73 @@ test("symbolic links and validation errors cannot be saved through the canvas", 
 });
 
 test("a linked configuration directory cannot redirect profile creation or saving", async t => {
-    const { root } = await fixture(t);
+    const { root } = await fixture(t, valid, "outside");
     const outside = path.join(root, "outside");
-    await fs.rename(path.join(root, ".github"), outside);
     await fs.symlink(outside, path.join(root, ".github"), process.platform === "win32" ? "junction" : "dir");
     await assert.rejects(loadProfile(root), { code: "unsafe_path" });
     await assert.rejects(saveProfile(root, valid, digest(valid), template), { code: "unsafe_path" });
     assert.equal(await fs.readFile(path.join(outside, "solution-profile.yaml"), "utf8"), valid);
+});
+
+test("the public asset allowlist serves the exact relocated files without a capability", async t => {
+    const server = await startServer(() => { throw new Error("Static requests must not load a draft."); });
+    t.after(() => server.close());
+    const { origin } = new URL(server.url);
+    const assets = [
+        ["/", "../ui/index.html", "text/html; charset=utf-8"],
+        ["/ui/view.mjs", "../ui/view.mjs", "text/javascript; charset=utf-8"],
+        ["/ui/profile-view-model.mjs", "../ui/profile-view-model.mjs", "text/javascript; charset=utf-8"],
+        ["/ui/style.css", "../ui/style.css", "text/css; charset=utf-8"],
+        ["/ui/controls.mjs", "../ui/controls.mjs", "text/javascript; charset=utf-8"],
+        ["/ui/choice-control.mjs", "../ui/choice-control.mjs", "text/javascript; charset=utf-8"],
+        ["/domain/commands.mjs", "../domain/commands.mjs", "text/javascript; charset=utf-8"],
+        ["/services/api-client.mjs", "../services/api-client.mjs", "text/javascript; charset=utf-8"],
+        ["/vendor/fluent.js", "../vendor/fluent.js", "text/javascript; charset=utf-8"],
+        ["/vendor/monaco.js", "../vendor/monaco.js", "text/javascript; charset=utf-8"],
+        ["/vendor/monaco-worker.js", "../vendor/monaco-worker.js", "text/javascript; charset=utf-8"],
+        ["/vendor/monaco.css", "../vendor/monaco.css", "text/css; charset=utf-8"],
+        ["/vendor/monaco-codicon.ttf", "../vendor/monaco-codicon.ttf", "font/ttf"],
+    ];
+    await Promise.all(assets.map(async ([route, file, type]) => {
+        const response = await fetch(`${origin}${route}`);
+        assert.equal(response.status, 200, route);
+        assert.equal(response.headers.get("content-type"), type, route);
+        assert.equal(response.headers.get("cache-control"), "no-store", route);
+        assert.equal(response.headers.get("x-content-type-options"), "nosniff", route);
+        assert.equal(response.headers.get("referrer-policy"), "no-referrer", route);
+        assert.equal(response.headers.get("content-security-policy"),
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; font-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'", route);
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), await fs.readFile(new URL(file, import.meta.url)), route);
+    }));
+    assert.equal((await fetch(`${origin}/ui/view.mjs`, { headers: { Origin: "https://example.com" } })).status, 403);
+    const foreignHostStatus = await new Promise((resolve, reject) => {
+        const req = request(`${origin}/ui/view.mjs`, { headers: { Host: "example.com" } }, response => {
+            response.resume();
+            response.once("end", () => resolve(response.statusCode));
+        });
+        req.once("error", reject);
+        req.end();
+    });
+    assert.equal(foreignHostStatus, 403);
+});
+
+test("the asset allowlist never exposes Node services, profile domain or unlisted files", async t => {
+    const { root, workspace } = await fixture(t);
+    const server = await startServer(await createStore(root, workspace));
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const headers = { authorization: `Bearer ${url.hash.slice(1)}` };
+    const privateRoutes = [
+        "/extension.mjs", "/services/server.mjs", "/services/draft-store.mjs",
+        "/services/profile-files.mjs", "/services/regenerate.mjs", "/domain/profile.mjs",
+        "/domain/field-help.mjs", "/vendor/yaml.cjs", "/vendor/yaml.LICENSE",
+        "/ui/index.html", "/ui/", "/vendor/", "/app.js", "/server.mjs", "/profile.mjs",
+        "/ui/../services/profile-files.mjs", "/ui/%2e%2e/services/regenerate.mjs",
+    ];
+    await Promise.all(privateRoutes.map(async route => {
+        assert.equal((await fetch(`${url.origin}${route}`)).status, 401, route);
+        assert.equal((await fetch(`${url.origin}${route}`, { headers })).status, 404, route);
+    }));
 });
 
 test("HTTP API requires a capability, rejects foreign origins and never executes command strings", async t => {

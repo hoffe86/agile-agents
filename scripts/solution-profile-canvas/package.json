@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "check:bundle": "node build.mjs --check",
-    "test": "node --test ../../plugins/agile-agents-core/extensions/solution-profile/tests/profile.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/packaging.test.mjs ../../plugins/agile-agents-core/extensions/solution-profile/tests/choice-control.test.mjs"
+    "test": "node --test ../../plugins/agile-agents-core/extensions/solution-profile/tests/*.test.mjs"
   },
   "devDependencies": {
     "@fluentui/tokens": "1.0.0-alpha.25",

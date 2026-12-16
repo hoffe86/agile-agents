@@ -111,6 +111,19 @@ browser selection, numeric validation and
 focus-management behavior, with Fluent token styling. The UI remains
 framework-free and loads no CDN assets.
 
+The canvas separates presentation, domain rules and services. Under the
+extension's `solution-profile/` directory, `ui/` contains the View and its
+DOM-free ViewModel: the View owns Fluent controls, dialogs and focus, while the
+ViewModel owns draft state, approval and request workflows. `domain/` contains
+profile validation, source-preserving YAML edits and command rules, without
+filesystem or browser access. `services/` contains the browser API client and
+the server-side HTTP, draft persistence, file access and generation adapters.
+
+The host entry point remains `extension.mjs`; committed third-party assets and
+notices live in `vendor/`, and checks live in `tests/`. Services depend on domain
+rules, never the reverse. Only explicitly allowlisted browser modules are served;
+moving a file into a folder does not make it public.
+
 The committed bundles include Fluent UI, the locked YAML parser and Monaco,
 with their licenses and third-party notices; the runtime
 supplies the Copilot SDK. The extension requires Node.js 22+. Saving and
