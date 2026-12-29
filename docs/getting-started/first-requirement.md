@@ -25,32 +25,19 @@ copilot --agent agile-agents-core:dev-lead
 
 ## One criterion from intake to Done
 
-Suppose the requirement is: **“From the concepts page, a reader can find the
-purpose and source of every shipped skill.”** This is an example, not a
-recorded run.
+Example criterion: **“From Concepts, a reader can find every shipped skill's
+purpose and source.”** This is illustrative, not a recorded run.
 
-1. **Research** finds where the manifest discovers skills and where the site
-   publishes its navigation. A successful site build can detect a broken
-   link, but cannot detect a skill that nobody linked.
-2. **Plan** therefore proposes two checks: follow the path from Concepts to the
-   guide, and compare the set of documented skill links against the shipped
-   definitions in both directions. The human approves this criterion, task and
-   verification approach. An inline plan needs the same approval as a tracked one.
-3. **Implement** adds purpose and source links. The author hands the lead the
-   changed pages, the set comparison and the build result. If a shipped skill
-   has no entry, the criterion fails even if every link that *does* exist works.
-4. **Verify and review.** The lead runs the configured checks on the combined
-   content. Reviewers can still find that a link names the right skill but
-   describes the wrong responsibility. The author corrects that finding by ID;
-   the changed content goes through applicable checks before re-review.
-5. **Reconcile.** The lead can now point from the original sentence to the
-   delivered guide, the matching sets, and the independent assessment of the
-   descriptions. Without that evidence it reports what is missing instead of
-   treating “task finished” as Done.
+| Phase | Evidence |
+|---|---|
+| Research | Locate manifest discovery and site navigation. Link validity alone cannot detect an omitted skill. |
+| Plan | Propose navigation and two-way inventory checks. Human approval covers criterion, tasks and verification, inline or tracked. |
+| Implement | Supply the guide, matching skill sets and build result. Missing entries fail even when existing links work. |
+| Review | Check descriptions as well as links. Correct findings by ID, then reverify and re-review. |
+| Done | Map the original criterion to navigation, matching sets and the independent verdict; report missing proof explicitly. |
 
-See [the handovers](../flow/handoffs.md#what-crosses-a-phase-boundary) for what
-each receiver needs and [budget checkpoints](../flow/budget.md) for when an
-otherwise healthy run can pause for a resource decision.
+[Handovers](../flow/handoffs.md#what-crosses-a-phase-boundary) define each
+receiver's evidence; [budget checkpoints](../flow/budget.md) can pause a healthy run.
 
 ## Good first requirements
 

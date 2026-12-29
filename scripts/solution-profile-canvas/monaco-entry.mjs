@@ -5,7 +5,7 @@ import "./node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findCont
 import "./node_modules/monaco-editor/esm/vs/languages/definitions/yaml/register.js";
 
 globalThis.MonacoEnvironment = {
-    getWorker: () => new Worker("/monaco-worker.js", { type: "module" }),
+    getWorker: () => new Worker(new URL("./monaco-worker.js", import.meta.url), { type: "module" }),
 };
 
 export { editor };

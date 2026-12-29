@@ -22,6 +22,7 @@ export const documents = [
   'docs/flow/handoffs.md',
   'docs/flow/budget.md',
   'docs/README.md',
+  'docs/solution-profile-canvas.md',
   'docs/customization-ownership.md',
   'docs/AGENTS-MD-MAPPING.md',
   'docs/adr/0001-code-localisation-backend-default.md',

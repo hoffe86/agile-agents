@@ -21,6 +21,7 @@ module.exports = {
       label: 'Reference',
       items: [
         'docs/README',
+        'docs/solution-profile-canvas',
         'docs/customization-ownership',
         'docs/AGENTS-MD-MAPPING',
         {

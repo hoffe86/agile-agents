@@ -91,11 +91,11 @@ PROFILE_JSON=0
 if [[ "$(awk 'NF { sub(/^[[:space:]]*/, ""); print substr($0,1,1); exit }' "$PROFILE_PATH")" == "{" ]]; then
   PROFILE_JSON=1
   command -v python3 >/dev/null 2>&1 || { echo "JSON profile snapshots require python3." >&2; exit 1; }
-  python3 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$PROFILE_PATH"
+  python3 -I -X utf8 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$PROFILE_PATH"
 fi
 
 json_value() {
-  python3 -c '
+  python3 -I -X utf8 -c '
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as source:
     data = json.load(source)
@@ -333,7 +333,7 @@ if command -v python3 >/dev/null 2>&1; then
     SKILLS_LIST="$skills_list" \
     MANDATORY_SKILLS_LIST="$mandatory_list" \
     EVAL_POINTER="$eval_pointer" \
-    python3 -c '
+    python3 -I -X utf8 -c '
 import sys, os
 text = sys.stdin.read()
 for k in ("PROJECT_NAME","GENERATED_ON","LANGUAGES","BACKLOG_PLATFORM","DOC_LOCATION","DOC_PLATFORM","BRANCH_NAMING","COMMIT_CONVENTION","DEFAULT_BRANCH","ACTIVE_AGENTS_TABLE","SKILLS_LIST","MANDATORY_SKILLS_LIST","EVAL_POINTER"):
