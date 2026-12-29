@@ -130,10 +130,15 @@ ANALYSIS COMPLETE
 Producer: `review-lead`. Append this block to the merged report; keep the full
 specialist reports and the role's merging rubric.
 
+Keep detailed per-lens states and provenance once, in the merged report's
+[Review coverage](../../../agents/review-lead.agent.md#review-coverage).
+The summary below must reference that report and its coverage entries with skip reasons,
+not repeat them or omit skipped/unavailable coverage.
+
 ```
 REVIEW COMPLETE
 - Verdict: ✅ Approve | 🔁 Request changes | ❌ Block
-- Specialists invoked: <list — Quality/Security/Tests/Data/Architecture/Infrastructure, with skip reasons>
+- Specialists invoked: <concise lens/coverage-state summary; see Review coverage in <report reference>>
 - Open findings: 🔴 <N> Critical, 🟠 <N> Major, 🟡 <N> Minor, 🔵 <N> Nits
 - Findings by owner: dev-lead: <directly-authored findings> | coding: <delegated application findings> | data-scientist: <analysis findings> | infrastructure: <delegated IaC findings> | architect: <design findings>
 - Files changed: <N>, lines: +<X> / −<Y>

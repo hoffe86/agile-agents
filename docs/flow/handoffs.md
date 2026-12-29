@@ -78,6 +78,14 @@ content edits, and sends current evidence to independent re-review. A
 no-edit dispute can retain valid command evidence. [Review and completion](review.md)
 explains when this loop stops.
 
+**Between review rounds.** Keep each lens's last actual independent report,
+matching content baseline and findings. Supply cumulative corrections since
+those baselines separately from the current combined scope. The coordinator
+records which lenses ran, which evidence was reused and which specialist
+confirmed no impact, with provenance and direct/indirect impact reasoning.
+Reuse and no-impact do not advance the baseline or close unresolved findings.
+Missing prior evidence requires full applicable review, not implied approval.
+
 ## Tracker integration
 
 The tracker is the source of truth for the plan. Only `backlog-manager` writes to

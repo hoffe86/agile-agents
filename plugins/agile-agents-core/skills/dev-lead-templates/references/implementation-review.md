@@ -109,7 +109,15 @@ and all `Existing tests modified` justifications.
 `test-reviewer` cannot independently judge an assertion change on evidence it
 never sees; an `undetermined` smoke result is a visible gap, not implied startup
 success. For re-review include routed finding ids, fixer accounting, disputed
-reasons and refreshed evidence supplied by the supervisor.
+reasons and refreshed evidence supplied by the supervisor. Also provide prior
+`Review coverage` entries, referenced independent reports and each lens's last
+actual independent-review content baseline. Supply cumulative
+corrective changes since each baseline separately from the current combined
+scope; retain both sides, renames/deletions and untracked bytes as above.
+
+Persist returned `Review coverage` entries and their referenced reports/content
+for the next round. Lens selection, reuse and fallback follow
+[review-lead](../../../agents/review-lead.agent.md#re-review-corrective-round).
 
 ### Findings ledger SQL
 
