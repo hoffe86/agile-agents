@@ -34,6 +34,20 @@ the requested lens, not the author's implementation, design, test or deploy
 workflow. Return findings for that revision, not an author hand-off or a merged
 verdict. A self-check, Research contribution or fixer's claim is not peer review.
 
+## Optional-lens corrective early exit
+
+Only optional lenses may exit early, never general quality, security or their
+mandatory secret scanning. Inspect your prior report, cumulative delta since
+your last actual independent review and current combined context. With neither
+direct/indirect impact nor unresolved/disputed findings (including shared
+findings), complete required scans and return **no-impact** without the full
+rubric. Supply current identity, prior report reference and impact rationale
+per [Review coverage](../../agents/review-lead.agent.md#review-coverage).
+This is not fresh approval and does not advance the baseline.
+
+Missing/invalid baseline evidence or uncertain impact requires full applicable
+review; missing current content or stale verification blocks review.
+
 ## Refuse the following
 
 **Write tools.** `edit`, `create`.

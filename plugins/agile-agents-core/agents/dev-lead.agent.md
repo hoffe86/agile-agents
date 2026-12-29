@@ -540,6 +540,13 @@ tests modified` justification** for independent `test-reviewer` judgement.
   the project's pipeline; an old pipeline run is not evidence for a new commit.
   No-edit disputes retain valid evidence. Pass fresh results, content identity,
   and every corrected `Existing tests modified` justification to `review-lead`.
+- **Carry review coverage forward.** Retain each lens's `Review coverage` entry,
+  referenced independent reports and matching content baseline.
+  Send cumulative corrective changes since those baselines with the current
+  combined scope and fixer accounting using the Stage 8 recipe.
+  Update the stored baseline only after an actual independent review.
+  [review-lead](review-lead.agent.md#re-review-corrective-round) owns lens selection,
+  reuse and fallback.
 - Then re-run review. Repeat for **at most three corrective rounds** in total;
   Stage 7 re-entry does not reset this separate counter.
 - **Track convergence, not just the count.** Each round must close findings. If a round closes nothing — same ids still open, or the count went up — stop there rather than spending the remaining budget: rounds that are not converging will not start.

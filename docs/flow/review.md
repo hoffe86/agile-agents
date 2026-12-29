@@ -22,6 +22,24 @@ corrective rounds, and stops early when a round closes nothing. A ❌ Block gets
 one corrective loop for the author to answer it, then the run stops for a human
 decision regardless of the remaining round budget.
 
+### Corrective review scope
+
+The coordinator selects optional re-reviews from the cumulative changes since
+each lens's last actual independent review, not unchanged files remaining in
+the original diff. General quality and security, including secret scanning,
+run every round. An optional lens runs again for unresolved or disputed
+findings, newly applicable scope, or direct or indirect impact. Unchanged IaC
+can still need infrastructure review when deployment configuration, images,
+ports or permissions change.
+
+Unaffected evidence is carried with its original reviewer, revision, scope,
+coverage, findings and report reference. A dispatched optional specialist can
+end early with an explicit no-impact statement after checking relevant impact
+and completing required scans, provided no finding needs adjudication. Neither
+reuse nor no-impact is fresh approval or advances that lens's review baseline.
+Missing prior evidence or uncertain impact requires full applicable review;
+missing current content or stale verification blocks review until refreshed.
+
 ## Calling an engineering peer
 
 For a single lens, start a **new invocation** of the appropriate agent. Use
@@ -37,7 +55,8 @@ Supply pinned PR/range content, the index for staged review, or combined patches
 and relevant untracked files. Reverify if content differs from Stage 7.
 Peers load their diff-review skill and `reviewer-read-only-rules`; they report,
 never repair. An author/designer follow-up is not independent review.
-After fixes, `review-lead` dispatches fresh peers against reverified content.
+After fixes, `review-lead` dispatches fresh peers for required lenses against
+reverified content; unaffected optional evidence retains its provenance.
 
 Callers and `ai_copilot.active_agents` use the discipline names `coding`,
 `architect` and `infrastructure`. Authoring and review share native model

@@ -1768,9 +1768,123 @@ class InstructionTests(unittest.TestCase):
                 self.assertTrue(contract_errors(changed))
 
 
+# Check each obligation where it is owned, not repeated policy at every caller.
+# Section scoping prevents a transport summary from masking a deleted rule.
+CORRECTIVE_REVIEW_CONTRACTS = {
+    ("review-lead", "Your job"): (
+        "### Re-review (corrective round)",
+        "full initial applicable review",
+        "invoke fresh `coding` and `security-reviewer`",
+        "current combined scope, including secret scanning",
+        "cumulative changes since each lens's last actual independent review",
+        "unresolved or disputed findings attributed to it",
+        "newly applicable scope",
+        "direct or indirect impact",
+        "Unchanged IaC alone is not enough",
+        "images, ports, configuration, permissions or deployment contracts",
+        "Preserve contributing lens attribution",
+        "[Review coverage](#review-coverage)",
+        "Reuse/no-impact is not fresh approval",
+        "does not advance the last actual-review baseline",
+        "unresolved findings still require independent adjudication",
+        "Fall back to full applicable review",
+        "prior reports, baseline content or corrective delta are missing/invalid",
+        "impact is uncertain",
+        "Missing current content or stale Stage 7 evidence",
+        "blocks dispatch until refreshed",
+        "responsible independent specialist verifies fixes against code",
+        "accepts or rejects disputes with reasons",
+        "Require adjudication for every routed id and contributing lens",
+        "do not perform the lens yourself",
+        "claim cannot close a finding",
+        "re-raise disputes as new",
+        "A finding that survives keeps its id",
+        "recording `closed` or `still open` with its report reference",
+    ),
+    ("review-lead", "Review coverage"): (
+        "freshly reviewed | evidence reused | specialist no-impact | "
+        "not applicable | unavailable",
+        "with reason",
+        "current identity",
+        "last actual independent-review baseline",
+        "cumulative corrective delta",
+        "direct/indirect impact rationale",
+        "originating reviewer, revision, scope, coverage",
+        "findings and report reference",
+        "all contributing lenses after deduplication",
+        "never for missing required evidence",
+        "record each lens once",
+    ),
+    ("dev-lead", "Stage 8"): (
+        "Retain each lens's `Review coverage` entry",
+        "referenced independent reports and matching content baseline",
+        "cumulative corrective changes since those baselines",
+        "current combined scope and fixer accounting",
+        "Update the stored baseline only after an actual independent review",
+        "review-lead.agent.md#re-review-corrective-round",
+        "using the Stage 8 recipe",
+        "owns lens selection, reuse and fallback",
+    ),
+    ("implementation-review", "Stage 8"): (
+        "prior `Review coverage` entries",
+        "referenced independent reports",
+        "each lens's last actual independent-review content baseline",
+        "cumulative corrective changes since each baseline",
+        "separately from the current combined scope",
+        "both sides, renames/deletions and untracked bytes",
+        "Persist returned `Review coverage` entries",
+        "referenced reports/content",
+        "../../../agents/review-lead.agent.md#re-review-corrective-round",
+        "Lens selection, reuse and fallback follow",
+    ),
+    ("reviewer-read-only-rules", "Optional-lens corrective early exit"): (
+        "cumulative delta since your last actual independent review",
+        "Inspect your prior report",
+        "current combined context",
+        "neither direct/indirect impact nor unresolved/disputed findings",
+        "without the full rubric",
+        "complete required scans",
+        "Only optional lenses may exit early, never general quality, security",
+        "mandatory secret scanning",
+        "return **no-impact**",
+        "current identity, prior report reference and impact rationale",
+        "../../agents/review-lead.agent.md#review-coverage",
+        "not fresh approval and does not advance the baseline",
+        "Missing/invalid baseline evidence or uncertain impact requires full applicable review",
+        "missing current content or stale verification blocks review",
+        "including shared findings",
+    ),
+    ("handoff-contracts", "REVIEW COMPLETE"): (
+        "../../../agents/review-lead.agent.md#review-coverage",
+        "must reference that report and its coverage entries",
+        "not repeat them or omit skipped/unavailable coverage",
+        "- Specialists invoked: <concise lens/coverage-state summary",
+        "see Review coverage in <report reference>",
+    ),
+}
+
+
+def corrective_review_contract_errors(files):
+    """Check routing instructions, not a second implementation of review dispatch."""
+    errors = []
+    for (name, heading), clauses in CORRECTIVE_REVIEW_CONTRACTS.items():
+        try:
+            section = (lead_stage_section(files[name], 8) if name == "dev-lead"
+                       else named_contract_section(files[name], heading))
+        except ValueError as exc:
+            errors.append(f"corrective review {name}: {exc}")
+            continue
+        prose = " ".join(section.split())
+        errors.extend(f"corrective review missing {name}/{heading}: {clause}"
+                      for clause in clauses if clause not in prose)
+    if "Re-run the full fan-out anyway" in " ".join(files["review-lead"].split()):
+        errors.append("corrective review forces unchanged fan-out")
+    return errors
+
+
 def boundary_contract_errors(files):
     """Scoped instruction regressions, not a simulation of model obedience."""
-    errors = []
+    errors = corrective_review_contract_errors(files)
     prose = {name: " ".join(text.split()) for name, text in files.items()}
     trade = prose["engineering-judgement"]
     for recipe in ("promote to an ADR", "→ write an ADR", "Recommend creating ADR-0001",
@@ -1873,6 +1987,13 @@ class InstructionBoundaryTests(unittest.TestCase):
             for path in ("SKILL.md", "references/rubric.md"))
         for name in ("engineering-judgement", "architecture-decision-records"):
             self.files[name] = (CORE / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        for name, path in (
+            ("reviewer-read-only-rules", "skills/reviewer-read-only-rules/SKILL.md"),
+            ("implementation-review",
+             "skills/dev-lead-templates/references/implementation-review.md"),
+            ("handoff-contracts", "skills/read-repo-context/references/handoff-contracts.md"),
+        ):
+            self.files[name] = (CORE / path).read_text(encoding="utf-8")
 
     def assert_mutation_detected(self, name, old, new, expected):
         changed = dict(self.files)
@@ -1883,6 +2004,50 @@ class InstructionBoundaryTests(unittest.TestCase):
 
     def test_instruction_boundaries_match(self):
         self.assertEqual(boundary_contract_errors(self.files), [])
+
+    def test_corrective_review_preserves_routing_evidence_and_exit_guards(self):
+        self.assertEqual(corrective_review_contract_errors(self.files), [])
+        for (name, heading), clauses in CORRECTIVE_REVIEW_CONTRACTS.items():
+            for clause in clauses:
+                with self.subTest(source=name, section=heading, removed_obligation=clause):
+                    changed = dict(self.files)
+                    pattern = re.escape(clause).replace(r"\ ", r"\s+")
+                    self.assertRegex(changed[name], pattern)
+                    changed[name] = re.sub(pattern, "removed", changed[name])
+                    self.assertIn(f"corrective review missing {name}/{heading}: {clause}",
+                                  corrective_review_contract_errors(changed))
+
+    def test_corrective_review_obligations_cannot_move_outside_the_owner_section(self):
+        for (name, heading), clauses in CORRECTIVE_REVIEW_CONTRACTS.items():
+            for clause in clauses:
+                # The heading itself is checked by section lookup/routing.
+                if clause.startswith("### "):
+                    continue
+                with self.subTest(source=name, section=heading, moved_obligation=clause):
+                    changed = dict(self.files)
+                    pattern = re.escape(clause).replace(r"\ ", r"\s+")
+                    changed[name] = re.sub(pattern, "moved", changed[name])
+                    changed[name] += "\n## Non-owner summary\n" + clause + "\n"
+                    self.assertIn(f"corrective review missing {name}/{heading}: {clause}",
+                                  corrective_review_contract_errors(changed))
+
+    def test_corrective_review_allows_whitespace_reflow(self):
+        changed = dict(self.files)
+        # Reflow prose, not Markdown headings, whose syntax is structural.
+        for name, text in changed.items():
+            changed[name] = "\n".join(
+                line if re.match(r"^#{1,3} ", line) else line.replace(" ", "\n\t")
+                for line in text.splitlines())
+        self.assertEqual(corrective_review_contract_errors(changed), [])
+
+    def test_corrective_review_rejects_restored_unconditional_fanout(self):
+        for separator in (" ", "\n", "\t", "\n\t"):
+            with self.subTest(separator=repr(separator)):
+                changed = dict(self.files)
+                changed["review-lead"] += "\n" + separator.join(
+                    ("Re-run", "the", "full", "fan-out", "anyway")) + "\n"
+                self.assertIn("corrective review forces unchanged fan-out",
+                              corrective_review_contract_errors(changed))
 
     def test_review_lead_passes_scoped_content_to_every_lens(self):
         lead = " ".join(self.files["review-lead"].split())

@@ -68,6 +68,14 @@ The lead re-routes, reruns affected gates after edits and sends current evidence
 for independent adjudication. Fixer claims do not close findings; no-edit
 disputes can retain valid checks. See [review limits](review.md).
 
+**Between review rounds.** Keep each lens's last actual independent report,
+matching content baseline and findings. Supply cumulative corrections since
+those baselines separately from the current combined scope. The coordinator
+records which lenses ran, which evidence was reused and which specialist
+confirmed no impact, with provenance and direct/indirect impact reasoning.
+Reuse and no-impact do not advance the baseline or close unresolved findings.
+Missing prior evidence requires full applicable review, not implied approval.
+
 ## Tracker integration
 
 Only `backlog-manager` writes the plan to the tracker selected by
